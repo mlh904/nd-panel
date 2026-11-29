@@ -24,6 +24,7 @@ SESSION_TTL = 12 * 3600       # 会话 12 小时
 SNAPSHOT_TTL = 30             # 用户快照缓存秒数
 MONTHLY_SONG_QUOTA = 50       # 每月求歌上限
 MONTHLY_PLAYLIST_QUOTA = 10   # 每月歌单上限
+MONTHLY_ARTIST_QUOTA = 5       # 每月求歌手上限
 
 SECRET_FILE = "/run/secrets/panel_secret"
 
@@ -114,6 +115,15 @@ def init_db():
             status TEXT DEFAULT 'pending',
             note TEXT
         );
+        CREATE TABLE IF NOT EXISTS artists (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts REAL NOT NULL,
+            tg_id TEXT,
+            username TEXT,
+            name TEXT NOT NULL,
+            status TEXT DEFAULT 'pending',
+            note TEXT
+        );
         CREATE TABLE IF NOT EXISTS votes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             req_id INTEGER NOT NULL,
@@ -172,6 +182,7 @@ def quota_state(username):
     return {
         "song": {"used": usage(username, "requests"), "limit": MONTHLY_SONG_QUOTA},
         "playlist": {"used": usage(username, "playlists"), "limit": MONTHLY_PLAYLIST_QUOTA},
+        "artist": {"used": usage(username, "artists"), "limit": MONTHLY_ARTIST_QUOTA},
     }
 
 
@@ -757,9 +768,13 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _review_text(table, title, label, note):
-        kind = "求歌" if table == "requests" else "歌单"
+        kind = {"requests": "求歌", "playlists": "歌单", "artists": "求歌手"}.get(table, "请求")
         icon = {"已通过": "✅", "已上传": "📀", "已拒绝": "❌", "待审核": "⏳"}.get(label, "🎵")
-        txt = f"{icon} 你提交的{kind}《{title}》{label}"
+        # 歌手用「」包，其余用《》
+        if table == "artists":
+            txt = f"{icon} 你提交的{kind}「{title}」{label}"
+        else:
+            txt = f"{icon} 你提交的{kind}《{title}》{label}"
         if label == "已上传":
             txt += "\n可以去服务器上听了。"
         elif label == "已拒绝":
@@ -874,13 +889,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "logs": rows})
 
         if path == "/api/requests":
-            if not self._me():
+            _me = self._me()
+            if not _me:
                 return self._err("未登录", 401)
             with db() as c:
                 rows = [dict(r) for r in c.execute(
                     "SELECT * FROM requests ORDER BY id DESC LIMIT 300")]
                 pls = [dict(r) for r in c.execute(
                     "SELECT * FROM playlists ORDER BY id DESC LIMIT 200")]
+                arts = [dict(r) for r in c.execute(
+                    "SELECT * FROM artists ORDER BY id DESC LIMIT 200")]
                 votes = {}
                 for v in c.execute("SELECT req_id, COUNT(*) n FROM votes GROUP BY req_id"):
                     votes[v["req_id"]] = v["n"]
@@ -903,8 +921,12 @@ class Handler(BaseHTTPRequestHandler):
                     with db() as c:
                         c.execute("UPDATE playlists SET tg_id=? WHERE id=?",
                                   (r["tg"], r["id"]))
+            for r in arts:
+                r["tg"] = r.get("tg_id") or bmap.get(
+                    str(r.get("username") or "").lower())
+                r["bound"] = bool(r["tg"])
             return self._json({"ok": True, "requests": rows, "playlists": pls,
-                               "bindings": len(bmap)})
+                               "artists": arts, "bindings": len(bmap), "me": _me})
 
         if path == "/api/search":
             u = self._me()
@@ -1058,7 +1080,7 @@ class Handler(BaseHTTPRequestHandler):
             if not adm:
                 return self._err("需要管理员权限", 403)
             kind = body.get("kind") or "request"
-            if kind not in ("request", "playlist"):
+            if kind not in ("request", "playlist", "artist"):
                 return self._err("类型非法")
             try:
                 ids = [int(x) for x in (body.get("ids") or [])][:500]
@@ -1066,7 +1088,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err("参数错误")
             if not ids:
                 return self._err("没有选中任何记录")
-            table = "requests" if kind == "request" else "playlists"
+            table = {"request": "requests", "playlist": "playlists",
+                     "artist": "artists"}[kind]
             done = 0
             with db() as c:
                 for rid in ids:
@@ -1087,7 +1110,7 @@ class Handler(BaseHTTPRequestHandler):
             ids = body.get("ids") or []
             status = str(body.get("status") or "")
             note = str(body.get("note") or "")
-            if kind not in ("request", "playlist"):
+            if kind not in ("request", "playlist", "artist"):
                 return self._err("类型非法")
             if status not in ("approved", "rejected", "uploaded", "pending"):
                 return self._err("状态非法")
@@ -1097,7 +1120,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err("参数错误")
             if not ids:
                 return self._err("没有选中任何记录")
-            table = "requests" if kind == "request" else "playlists"
+            table = {"request": "requests", "playlist": "playlists",
+                     "artist": "artists"}[kind]
             done = 0
             rows = []
             with db() as c:
@@ -1140,7 +1164,8 @@ class Handler(BaseHTTPRequestHandler):
             note = str(body.get("note") or "")
             if status not in ("approved", "rejected", "uploaded", "pending"):
                 return self._err("状态非法")
-            table = "requests" if kind == "request" else "playlists"
+            table = {"request": "requests", "playlist": "playlists",
+                     "artist": "artists"}[kind]
             with db() as c:
                 row = c.execute(f"SELECT * FROM {table} WHERE id=?", (rid,)).fetchone()
                 if not row:
@@ -1189,6 +1214,40 @@ class Handler(BaseHTTPRequestHandler):
                           (time.time(), tg_of(u), u, platform,
                            song_id, title, body.get("artist")))
             audit(u, "submit_request", title, platform, self._ip())
+            return self._json({"ok": True, "quota": quota_state(u)})
+
+        if path == "/api/artists/submit":
+            u = self._me()
+            if not u:
+                return self._err("未登录", 401)
+            used = usage(u, "artists")
+            if used >= MONTHLY_ARTIST_QUOTA:
+                return self._err(f"本月求歌手额度已用完（{used}/{MONTHLY_ARTIST_QUOTA}），下月 1 号重置")
+            name = str(body.get("name") or "").strip()
+            if not name:
+                return self._err("歌手名不能为空")
+            if len(name) > 60:
+                return self._err("歌手名太长")
+            # 同名歌手（忽略大小写与首尾空格）不重复提交
+            with db() as c:
+                dup = c.execute(
+                    "SELECT id, username, status, ts, name FROM artists "
+                    "WHERE status!='rejected'").fetchall()
+            key = name.lower().replace(" ", "")
+            for d in dup:
+                if str(d["name"] or "").lower().replace(" ", "") == key:
+                    by = d["username"]
+                    when = time.strftime("%m-%d %H:%M", time.localtime(d["ts"] or 0))
+                    who = "你" if by == u else by
+                    label = {"pending": "正在排队", "approved": "已通过，等待上传",
+                             "uploaded": "已上传"}.get(d["status"], d["status"])
+                    return self._err(
+                        f"歌手「{name}」{who}在 {when} 已经求过，{label}，不用重复求")
+            with db() as c:
+                c.execute("""INSERT INTO artists(ts,tg_id,username,name,status,note)
+                             VALUES(?,?,?,?, 'pending', ?)""",
+                          (time.time(), tg_of(u), u, name, body.get("note") or ""))
+            audit(u, "submit_artist", name, "", self._ip())
             return self._json({"ok": True, "quota": quota_state(u)})
 
         if path == "/api/playlists/submit":

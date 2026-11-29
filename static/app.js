@@ -341,6 +341,8 @@ async function loadQuota() {
     const s = d.song, p = d.playlist;
     $('#songQuota').innerHTML = quotaHtml('本月求歌', s.used, s.limit);
     $('#plQuota').innerHTML = quotaHtml('本月歌单', p.used, p.limit);
+    const a = d.artist;
+    if (a && $('#artistQuota')) $('#artistQuota').innerHTML = quotaHtml('本月求歌手', a.used, a.limit);
   } catch (e) { /* 静默 */ }
 }
 
@@ -515,7 +517,8 @@ const ST = {
 };
 
 /* 审核页筛选：todo = 未上传（待审核 + 已通过 + 已拒绝） */
-let REQ_FILTER = 'todo', PL_FILTER = 'todo';
+let REQ_FILTER = 'todo', PL_FILTER = 'todo', AR_FILTER = 'todo';
+let AR_ROWS = [];
 
 function passFilter(row, f) {
   if (f === 'all') return true;
@@ -529,9 +532,9 @@ function applyFilter(rows, f) {
 
 /* 审核页空状态：区分「本来没有」和「筛选后没有」 */
 function emptyReviewRow(colspan, kind, f) {
-  const isReq = kind === 'request';
-  const total = isReq ? REQ_ROWS.length : PL_ROWS.length;
-  const label = isReq ? '求歌' : '歌单';
+  const total = { request: REQ_ROWS.length, playlist: PL_ROWS.length,
+                  artist: AR_ROWS.length }[kind] || 0;
+  const label = { request: '求歌', playlist: '歌单', artist: '求歌手' }[kind] || '记录';
   let msg;
   if (f === 'todo') {
     msg = `所有${label}都已上传，没有待处理的`;
@@ -567,10 +570,13 @@ async function loadReview() {
     const d = await api('/api/requests');
     REQ_ROWS = d.requests || [];
     PL_ROWS = d.playlists || [];
+    AR_ROWS = d.artists || [];
     renderReqTable();
     renderPlTable();
+    renderArTable();
     updateSel('request');
     updateSel('playlist');
+    updateSel('artist');
   } catch (e) { toast(e.message); }
 }
 
@@ -625,6 +631,28 @@ function renderPlTable() {
   }).join('');
 }
 
+function renderArTable() {
+  const rows = applyFilter(AR_ROWS, AR_FILTER);
+  paintFilterBar('arFilter', AR_ROWS);
+  if (!rows.length) {
+    $('#arTable tbody').innerHTML = emptyReviewRow(6, 'artist', AR_FILTER);
+    return;
+  }
+  $('#arTable tbody').innerHTML = rows.map(a => `
+    <tr>
+      <td><input type="checkbox" class="rowchk" data-k="artist" data-id="${a.id}"></td>
+      <td data-l="时间" class="cell-time">${fmtTime(a.ts)}</td>
+      <td data-l="用户">${esc(a.username)}${a.bound ? '' : ' <span class="nobind">未绑定 TG</span>'}</td>
+      <td data-l="歌手"><strong>${esc(a.name)}</strong>${a.note ? ` <span class="muted">- ${esc(a.note)}</span>` : ''}</td>
+      <td data-l="状态"><span class="badge ${ST[a.status]?.[1] || ''}">${ST[a.status]?.[0] || a.status}</span></td>
+      <td><div class="acts">
+        <button data-k="artist" data-id="${a.id}" data-s="approved">通过</button>
+        <button data-k="artist" data-id="${a.id}" data-s="uploaded">已上传</button>
+        <button data-k="artist" data-id="${a.id}" data-s="rejected" class="danger">拒绝</button>
+      </div></td>
+    </tr>`).join('');
+}
+
 function shortUrl(u) {
   try {
     const o = new URL(u);
@@ -633,28 +661,93 @@ function shortUrl(u) {
   } catch (e) { return u.slice(0, 40); }
 }
 
+/* 求歌页：求歌曲 / 求歌手 切换 */
+if ($('#kindTabs')) {
+  $('#kindTabs').addEventListener('click', e => {
+    const b = e.target.closest('button[data-k]');
+    if (!b) return;
+    $$('#kindTabs button').forEach(x => x.classList.toggle('on', x === b));
+    const isSong = b.dataset.k === 'song';
+    $('#kindSong').hidden = !isSong;
+    $('#kindArtist').hidden = isSong;
+    if (!isSong) { loadMyArtists(); }
+  });
+}
+
+/* 求歌手：提交 */
+if ($('#artistSubmit')) {
+  const doSubmit = async () => {
+    const name = ($('#artistName').value || '').trim();
+    if (!name) return toast('请输入歌手名');
+    const btn = $('#artistSubmit');
+    btn.disabled = true;
+    try {
+      await api('/api/artists/submit', {
+        method: 'POST', body: JSON.stringify({ name }),
+      });
+      toast(`已提交歌手「${name}」`);
+      $('#artistName').value = '';
+      $('#artistResult').innerHTML = `<div class="ok-box">已提交「${esc(name)}」，等待管理员处理。</div>`;
+      loadQuota();
+      loadMyArtists();
+    } catch (err) {
+      $('#artistResult').innerHTML = `<div class="err-box">${esc(err.message)}</div>`;
+      toast(err.message);
+    } finally { btn.disabled = false; }
+  };
+  $('#artistSubmit').addEventListener('click', doSubmit);
+  $('#artistName').addEventListener('keydown', e => { if (e.key === 'Enter') doSubmit(); });
+}
+
+/* 我提交过的歌手 */
+async function loadMyArtists() {
+  const tb = $('#myArtistTable tbody');
+  if (!tb) return;
+  try {
+    const d = await api('/api/requests');
+    const me = String(d.me || window.ME_USER || '').toLowerCase();
+    if (!me) { tb.innerHTML = '<tr><td colspan="3" class="muted" style="padding:20px;text-align:center">无法识别当前用户</td></tr>'; return; }
+    const mine = (d.artists || []).filter(a => String(a.username || '').toLowerCase() === me);
+    tb.innerHTML = mine.length ? mine.map(a => `
+      <tr>
+        <td data-l="时间" class="cell-time">${fmtTime(a.ts)}</td>
+        <td data-l="歌手"><strong>${esc(a.name)}</strong></td>
+        <td data-l="状态"><span class="badge ${ST[a.status]?.[1] || ''}">${ST[a.status]?.[0] || a.status}</span></td>
+      </tr>`).join('') : '<tr><td colspan="3" class="muted" style="padding:20px;text-align:center">还没有提交过歌手</td></tr>';
+  } catch (e) { /* 静默 */ }
+}
+
 /* 筛选条：切换时清空勾选，避免误操作到隐藏行 */
 document.addEventListener('click', e => {
   const b = e.target.closest('.filter-bar button, .review-empty button[data-f]');
   if (!b || !b.dataset.f) return;
   const bar = b.closest('.filter-bar');
-  const kind = b.dataset.kind || (bar && bar.id === 'plFilter' ? 'playlist' : 'request');
+  const BAR_KIND = { reqFilter: 'request', plFilter: 'playlist', arFilter: 'artist' };
+  const kind = b.dataset.kind || (bar && BAR_KIND[bar.id]) || 'request';
   const f = b.dataset.f;
-  if (kind === 'request') { REQ_FILTER = f; } else { PL_FILTER = f; }
+  if (kind === 'request') { REQ_FILTER = f; }
+  else if (kind === 'playlist') { PL_FILTER = f; }
+  else { AR_FILTER = f; }
   if (bar) {
     $$('#' + bar.id + ' button').forEach(x => x.classList.toggle('on', x.dataset.f === f));
   } else {
-    const bid = kind === 'request' ? '#reqFilter' : '#plFilter';
+    const BID = { request: '#reqFilter', playlist: '#plFilter', artist: '#arFilter' };
+    const bid = BID[kind] || BID.request;
     $$(bid + ' button').forEach(x => x.classList.toggle('on', x.dataset.f === f));
   }
   // 清空该类勾选
   $$(`.rowchk[data-k="${kind}"]`).forEach(c => { c.checked = false; });
-  const h = $(kind === 'request' ? '#reqHead' : '#plHead');
-  const a = $(kind === 'request' ? '#reqSelAll' : '#plSelAll');
+  const IDS = { request: ['#reqHead', '#reqSelAll'], playlist: ['#plHead', '#plSelAll'],
+                artist: ['#arHead', '#arSelAll'] };
+  const pair = IDS[kind] || IDS.request;
+  const h = $(pair[0]);
+  const a = $(pair[1]);
   if (h) h.checked = false;
   if (a) a.checked = false;
   updateSel(kind);
-  if (kind === 'request') renderReqTable(); else renderPlTable();
+  if (kind === 'request') renderReqTable();
+  else if (kind === 'playlist') renderPlTable();
+  else renderArTable();
 });
 
 /* 单选操作 */
@@ -700,6 +793,15 @@ document.addEventListener('change', e => {
     updateSel(k);
     return;
   }
+  if (t.id === 'arHead' || t.id === 'arSelAll') {
+    const k = 'artist';
+    $$(`.rowchk[data-k="${k}"]`).forEach(c => c.checked = t.checked);
+    const h = $('#arHead'), a = $('#arSelAll');
+    if (h) h.checked = t.checked;
+    if (a) a.checked = t.checked;
+    updateSel(k);
+    return;
+  }
 });
 
 function selectedIds(kind) {
@@ -708,7 +810,8 @@ function selectedIds(kind) {
 
 function updateSel(kind) {
   const ids = selectedIds(kind);
-  const el = kind === 'request' ? $('#reqSelCount') : $('#plSelCount');
+  const SEL = { request: '#reqSelCount', playlist: '#plSelCount', artist: '#arSelCount' };
+  const el = $(SEL[kind] || SEL.request);
   if (el) el.textContent = `已选 ${ids.length}`;
 }
 

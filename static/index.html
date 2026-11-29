@@ -96,6 +96,13 @@
 
     <!-- 求歌 -->
     <section id="page-request" class="page">
+      <div class="tabs kind-tabs" id="kindTabs">
+        <button data-k="song" class="on">求歌曲</button>
+        <button data-k="artist">求歌手</button>
+      </div>
+
+      <!-- 求歌曲 -->
+      <div id="kindSong">
       <div class="quota-bar" id="songQuota"></div>
       <div class="tabs" id="reqTabs">
         <button data-p="netease" class="on">网易云</button>
@@ -109,6 +116,25 @@
       </div>
       <div class="suggest" id="reqSuggest"></div>
       <div id="reqResults"></div>
+      </div>
+
+      <!-- 求歌手 -->
+      <div id="kindArtist" hidden>
+        <div class="quota-bar" id="artistQuota"></div>
+        <div class="search-bar">
+          <input id="artistName" placeholder="输入歌手名，例如：周杰伦" maxlength="60">
+          <button class="primary" id="artistSubmit">提交</button>
+        </div>
+        <div class="hint">
+          提交歌手名，管理员会整理该歌手的全部歌曲加入曲库。<br>
+          同名歌手不用重复提交，提交前会提醒谁在什么时候求过。
+        </div>
+        <div id="artistResult"></div>
+        <h3 style="margin-top:26px">我提交过的歌手</h3>
+        <div class="table-wrap"><table id="myArtistTable">
+          <thead><tr><th>时间</th><th>歌手</th><th>状态</th></tr></thead>
+          <tbody></tbody></table></div>
+      </div>
     </section>
 
     <!-- 歌单 -->
@@ -179,6 +205,27 @@
       </div>
       <div class="table-wrap"><table id="plTable">
         <thead><tr><th style="width:38px"><input type="checkbox" id="plHead"></th><th>时间</th><th>用户</th><th>歌单链接</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody></tbody></table></div>
+
+      <h3>求歌手</h3>
+      <div class="filter-bar" id="arFilter">
+        <button data-f="todo" class="on">未上传<span class="fc">0</span></button>
+        <button data-f="pending">待审核<span class="fc">0</span></button>
+        <button data-f="approved">已通过<span class="fc">0</span></button>
+        <button data-f="rejected">已拒绝<span class="fc">0</span></button>
+        <button data-f="uploaded">已上传<span class="fc">0</span></button>
+        <button data-f="all">全部<span class="fc">0</span></button>
+      </div>
+      <div class="batch-bar" id="arBatchBar">
+        <label class="chk"><input type="checkbox" id="arSelAll"> 全选</label>
+        <span class="muted" id="arSelCount">已选 0</span>
+        <button data-k="artist" data-s="approved" class="batch-act">批量通过</button>
+        <button data-k="artist" data-s="uploaded" class="batch-act">标为已上传</button>
+        <button data-k="artist" data-s="rejected" class="batch-act danger">批量拒绝</button>
+        <button data-k="artist" data-del="1" class="batch-act danger">批量删除</button>
+      </div>
+      <div class="table-wrap"><table id="arTable">
+        <thead><tr><th style="width:38px"><input type="checkbox" id="arHead"></th><th>时间</th><th>用户</th><th>歌手</th><th>状态</th><th>操作</th></tr></thead>
         <tbody></tbody></table></div>
     </section>
 

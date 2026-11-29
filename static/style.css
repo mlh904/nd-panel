@@ -301,6 +301,20 @@ tbody tr:hover{background:var(--surface-hover)}
   .song-row .idx{width:18px;font-size:12px}
 }
 
+/* ---------------- 求歌 / 求歌手 切换 ---------------- */
+.kind-tabs{margin-bottom:18px}
+.kind-tabs button{padding:7px 22px;font-size:13.5px}
+
+/* 提交结果提示 */
+.ok-box,.err-box{border-radius:11px;padding:12px 16px;font-size:13px;margin-top:12px;
+  border:1px solid;display:flex;align-items:center;gap:8px}
+.ok-box{background:var(--green-soft);border-color:var(--green-line);color:var(--green-deep)}
+.ok-box::before{content:"✓";font-weight:700;font-size:15px}
+.err-box{background:var(--bad-soft);border-color:var(--bad-edge);color:var(--bad)}
+.err-box::before{content:"!";font-weight:700;font-size:15px;
+  width:16px;height:16px;line-height:16px;text-align:center;border-radius:50%;
+  border:1.5px solid currentColor;flex:0 0 auto}
+
 /* ---------------- 审核筛选条 ---------------- */
 .filter-bar{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
 .filter-bar button{border-radius:9px;padding:5px 12px 5px 13px;font-size:12.5px;
