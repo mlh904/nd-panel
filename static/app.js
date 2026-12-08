@@ -389,13 +389,205 @@ function renderUsers() {
       <td data-l="用户名">${esc(u.username)}</td>
       <td data-l="昵称">${esc(u.name)}</td>
       <td data-l="权限">${u.isAdmin ? '<span class="badge admin">管理员</span>' : '<span class="badge">普通</span>'}</td>
+      <td data-l="媒体库">${u.username ? `<span class="lib-cell" data-u="${esc(u.username)}" title="点击设置媒体库">设置</span>` : '<span class="muted" style="font-size:12px">—</span>'}</td>
       <td class="srv-cell" data-l="服务器">${Object.keys(u.servers).map(esc).join('、')}</td>
       <td><div class="acts">
+        ${u.username ? `<button data-act="lib" data-u="${esc(u.username)}">媒体库</button>` : ''}
         <button data-act="pw" data-u="${esc(u.username)}">改密码</button>
         ${u.username.toLowerCase() === 'botadmin' ? '' :
       `<button data-act="del" data-u="${esc(u.username)}" class="danger">删除</button>`}
       </div></td>
-    </tr>`).join('') || '<tr><td colspan="5" class="muted" style="padding:22px">没有匹配的用户</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="6" class="muted" style="padding:22px">没有匹配的用户</td></tr>';
+}
+
+/* ==================== 媒体库管理 ==================== */
+let LIB_ALL = null;          // 三台服务器的库清单缓存
+let LIB_CUR_USER = null;     // 当前编辑的用户
+let LIB_CUR_SEL = {};        // {服务器名: Set(库ID)}
+
+async function fetchLibraries(force) {
+  if (LIB_ALL && !force) return LIB_ALL;
+  const d = await api('/api/libraries');
+  LIB_ALL = d.servers || [];
+  return LIB_ALL;
+}
+
+function libNameOf(server, id) {
+  const s = (LIB_ALL || []).find(x => x.server === server);
+  if (!s) return String(id);
+  const l = s.libs.find(x => String(x.id) === String(id));
+  return l ? l.name : String(id);
+}
+
+async function openLibModal(username) {
+  LIB_CUR_USER = username;
+  LIB_CUR_SEL = {};
+  $('#libModalTitle').textContent = `媒体库 · ${username}`;
+  $('#libModalBody').innerHTML = '<div class="lib-loading">正在读取三台服务器…</div>';
+  $('#libModal').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+
+  try {
+    const [all, cur] = await Promise.all([
+      fetchLibraries(),
+      api('/api/user/libraries?username=' + encodeURIComponent(username)),
+    ]);
+    const curMap = {};
+    (cur.servers || []).forEach(x => { curMap[x.server] = x; });
+
+    $('#libModalBody').innerHTML = all.map(s => {
+      if (!s.ok) {
+        return `<div class="lib-group"><div class="lib-group-head"><b>${esc(s.server)}</b>
+          <span class="muted">读取失败：${esc(s.err || '')}</span></div></div>`;
+      }
+      const c = curMap[s.server] || { ids: [] };
+      const sel = new Set((c.ids || []).map(String));
+      LIB_CUR_SEL[s.server] = sel;
+      const missing = c.missing ? '<span class="lib-tag bad">该服务器没有此用户</span>' : '';
+      const cnt = `<span class="lib-tag">${sel.size} / ${s.libs.length}</span>${missing}`;
+
+      return `<div class="lib-group">
+        <div class="lib-group-head">
+          <b>${esc(s.server)}</b>${cnt}
+          <button class="lib-all" data-srv="${esc(s.server)}" data-mode="all">全选</button>
+          <button class="lib-all" data-srv="${esc(s.server)}" data-mode="none">清空</button>
+        </div>
+        <div class="lib-list">
+          ${s.libs.map(l => `<label class="lib-item">
+            <input type="checkbox" data-srv="${esc(s.server)}" value="${esc(String(l.id))}"
+                   ${sel.has(String(l.id)) ? 'checked' : ''}>
+            <span class="lib-nm">${esc(l.name)}</span>
+            <span class="lib-path">${esc(l.path)}</span>
+          </label>`).join('')}
+        </div>
+      </div>`;
+    }).join('') || '<div class="lib-loading">没有可用的服务器</div>';
+  } catch (e) {
+    $('#libModalBody').innerHTML = `<div class="err-box">${esc(e.message)}</div>`;
+  }
+}
+
+function closeLibModal() {
+  $('#libModal').classList.add('hidden');
+  document.body.style.overflow = '';
+  LIB_CUR_USER = null;
+}
+
+if ($('#libModal')) {
+  $('#libModalClose').addEventListener('click', closeLibModal);
+  $('#libModal').addEventListener('click', e => {
+    if (e.target.id === 'libModal') closeLibModal();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('#libModal').classList.contains('hidden')) closeLibModal();
+  });
+
+  // 勾选变化
+  $('#libModalBody').addEventListener('change', e => {
+    const cb = e.target.closest('input[type=checkbox][data-srv]');
+    if (!cb) return;
+    const srv = cb.dataset.srv;
+    if (!LIB_CUR_SEL[srv]) LIB_CUR_SEL[srv] = new Set();
+    if (cb.checked) LIB_CUR_SEL[srv].add(cb.value);
+    else LIB_CUR_SEL[srv].delete(cb.value);
+    updateLibCount(srv);
+  });
+
+  // 全选 / 清空
+  $('#libModalBody').addEventListener('click', e => {
+    const b = e.target.closest('button.lib-all');
+    if (!b) return;
+    const srv = b.dataset.srv, mode = b.dataset.mode;
+    const boxes = $$(`#libModalBody input[data-srv="${CSS.escape(srv)}"]`);
+    const set = new Set();
+    boxes.forEach(cb => {
+      cb.checked = (mode === 'all');
+      if (mode === 'all') set.add(cb.value);
+    });
+    LIB_CUR_SEL[srv] = set;
+    updateLibCount(srv);
+  });
+
+  function updateLibCount(srv) {
+    const head = [...$$('#libModalBody .lib-group')]
+      .find(g => g.querySelector('.lib-all')?.dataset.srv === srv);
+    if (!head) return;
+    const tag = head.querySelector('.lib-group-head .lib-tag');
+    const total = head.querySelectorAll('input[type=checkbox]').length;
+    if (tag) tag.textContent = `${LIB_CUR_SEL[srv].size} / ${total}`;
+  }
+
+  // 保存
+  $('#libSaveBtn').addEventListener('click', async () => {
+    if (!LIB_CUR_USER) return;
+    const payload = {};
+    let empty = null;
+    Object.keys(LIB_CUR_SEL).forEach(srv => {
+      const ids = [...LIB_CUR_SEL[srv]].map(Number);
+      if (!ids.length) empty = srv;
+      payload[srv] = ids;
+    });
+    if (empty) {
+      toast(`${empty} 至少要保留一个媒体库`);
+      return;
+    }
+    const btn = $('#libSaveBtn');
+    btn.disabled = true; btn.textContent = '保存中…';
+    try {
+      const d = await api('/api/user/libraries/set', {
+        method: 'POST',
+        body: JSON.stringify({ username: LIB_CUR_USER, libraries: payload }),
+      });
+      if (d.ok) {
+        toast(`已更新 ${LIB_CUR_USER} 的媒体库`);
+        closeLibModal();
+        renderUsers();
+      } else {
+        toast('部分失败：' + (d.failed || []).map(f => `${f.server} ${f.err || f.skip || ''}`).join('，'));
+      }
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      btn.disabled = false; btn.textContent = '保存';
+    }
+  });
+}
+
+/* 一键补全 */
+async function fillAllLibraries(dry) {
+  const btn = dry ? $('#libPreviewBtn') : $('#libFillBtn');
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = dry ? '预览中…' : '补全中…';
+  try {
+    const d = await api('/api/libraries/fill-all', {
+      method: 'POST',
+      body: JSON.stringify({ dry: !!dry }),
+    });
+    const lines = (d.servers || []).map(s =>
+      s.ok === false ? `${s.server}：失败 ${s.err || ''}`
+                     : `${s.server}：${s.fixed} 个待补 / ${s.skip} 个已完整`
+    ).join('\n');
+    if (dry) {
+      $('#libBannerHint').textContent = `需补 ${d.fixed} 个用户，已完整 ${d.skip} 个`;
+      alert(`预览结果（未修改任何数据）\n\n${lines}\n\n合计需补 ${d.fixed} 个用户。`);
+    } else {
+      toast(`已补全 ${d.fixed} 个用户`);
+      $('#libBannerHint').textContent = `上次补全 ${d.fixed} 个用户，跳过 ${d.skip} 个`;
+      alert(`补全完成\n\n${lines}`);
+    }
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = old;
+  }
+}
+
+if ($('#libPreviewBtn')) {
+  $('#libPreviewBtn').addEventListener('click', () => fillAllLibraries(true));
+  $('#libFillBtn').addEventListener('click', () => {
+    if (!confirm('将给所有用户补齐缺失的媒体库。\n只追加，不会改动用户已选的库。继续？')) return;
+    fillAllLibraries(false);
+  });
 }
 
 $('#userSearch').addEventListener('input', renderUsers);
@@ -404,6 +596,10 @@ $('#userTable').addEventListener('click', async e => {
   const btn = e.target.closest('button[data-act]');
   if (!btn) return;
   const name = btn.dataset.u;
+  if (btn.dataset.act === 'lib') {
+    openLibModal(name);
+    return;
+  }
   if (btn.dataset.act === 'pw') {
     const pw = prompt(`为 ${name} 设置新密码（至少 6 位，不能纯数字/纯字母）`);
     if (pw == null) return;

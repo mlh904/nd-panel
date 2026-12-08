@@ -11,6 +11,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -567,10 +568,11 @@ class NDCall:
         return self._req("/api/user?_start=0&_end=100000&_sort=userName&_order=ASC", token=token) or []
 
     def find_user(self, username, token):
-        """按用户名定位用户。Navidrome 会忽略 filters 参数，直接拉列表比对（实测 ~30ms）。"""
+        """按用户名定位用户。Navidrome 会忽略 filters 参数，直接拉列表比对。
+        注意：全量用户接近 500KB，超时给足，否则大库会静默返回 None。"""
         try:
             rows = self._req("/api/user?_start=0&_end=100000&_sort=userName&_order=ASC",
-                             token=token, timeout=8) or []
+                             token=token, timeout=30) or []
         except Exception:
             return None
         low = username.lower()
@@ -581,6 +583,19 @@ class NDCall:
 
     def update_user(self, uid, payload, token):
         return self._req(f"/api/user/{uid}", payload, token=token, method="PUT")
+
+    def libraries(self, token):
+        """该服务器的媒体库列表。"""
+        try:
+            return self._req("/api/library?_start=0&_end=1000", token=token) or []
+        except Exception:
+            return []
+
+    def set_user_libraries(self, uid, lib_ids, token):
+        """设置用户媒体库。字段名必须是 libraryIds（Navidrome 0.64 实测）。"""
+        return self._req(f"/api/user/{uid}/library",
+                         {"libraryIds": [int(x) for x in lib_ids]},
+                         token=token, method="PUT")
 
     def delete_user(self, uid, token):
         return self._req(f"/api/user/{uid}", None, token=token, method="DELETE")
@@ -1023,6 +1038,26 @@ class Handler(BaseHTTPRequestHandler):
                 rows = [dict(r) for r in c.execute("SELECT * FROM bindings ORDER BY ts DESC LIMIT 500")]
             return self._json({"ok": True, "bindings": rows})
 
+        if path == "/api/libraries":
+            u, adm = self._need_admin()
+            if not u:
+                return self._err("未登录", 401)
+            if not adm:
+                return self._err("需要管理员权限", 403)
+            return self._json({"ok": True, "servers": self._libraries_of()})
+
+        if path == "/api/user/libraries":
+            u, adm = self._need_admin()
+            if not u:
+                return self._err("未登录", 401)
+            if not adm:
+                return self._err("需要管理员权限", 403)
+            _un = q.get("username") or [""]
+            name = (_un[0] if isinstance(_un, list) and _un else str(_un)).strip()
+            if not name:
+                return self._err("缺少用户名")
+            return self._json({"ok": True, "username": name,
+                               "servers": self._user_libraries(name)})
         return self._err("not found", 404)
 
     def do_POST(self):
@@ -1059,6 +1094,35 @@ class Handler(BaseHTTPRequestHandler):
             if not username:
                 return self._err("缺少用户名")
             return self._json(self._update_user(username, name, newpass, u))
+
+        if path == "/api/user/libraries/set":
+            u, adm = self._need_admin()
+            if not u:
+                return self._err("未登录", 401)
+            if not adm:
+                return self._err("需要管理员权限", 403)
+            name = str(body.get("username") or "").strip()
+            per = body.get("libraries") or {}
+            if not name:
+                return self._err("缺少用户名")
+            if not isinstance(per, dict) or not per:
+                return self._err("缺少媒体库选择")
+            clean = {}
+            for k, v in per.items():
+                try:
+                    clean[str(k)] = [int(x) for x in (v or [])]
+                except Exception:
+                    return self._err(f"{k} 的库 ID 格式不对")
+            return self._json(self._set_user_libraries(name, clean, u))
+
+        if path == "/api/libraries/fill-all":
+            u, adm = self._need_admin()
+            if not u:
+                return self._err("未登录", 401)
+            if not adm:
+                return self._err("需要管理员权限", 403)
+            dry = bool(body.get("dry"))
+            return self._json(self._fill_all_libraries(u, dry=dry))
 
         if path == "/api/users/delete":
             u, adm = self._need_admin()
@@ -1286,6 +1350,121 @@ class Handler(BaseHTTPRequestHandler):
     # ---- 业务 ----
     def _health_check(self):
         return _health_check()
+
+    # ---- 媒体库 ----
+    def _libraries_of(self):
+        """三台服务器各自的媒体库清单：[{server, base, libs:[{id,name,path}]}]"""
+        out = []
+        for c in CLIENTS:
+            try:
+                tok = c.admin_token()
+                if not tok:
+                    out.append({"server": c.name, "ok": False, "libs": [], "err": "登录失败"})
+                    continue
+                libs = c.libraries(tok) or []
+                out.append({"server": c.name, "ok": True, "libs": [
+                    {"id": l.get("id"), "name": l.get("name") or "",
+                     "path": l.get("path") or ""} for l in libs]})
+            except Exception as e:
+                out.append({"server": c.name, "ok": False, "libs": [],
+                            "err": type(e).__name__})
+        return out
+
+    def _user_libraries(self, username):
+        """某用户在三台服务器上已选的库 ID（三台并发）。"""
+        def one(c):
+            try:
+                tok = c.admin_token()
+                if not tok:
+                    return {"server": c.name, "ok": False, "ids": []}
+                u = c.find_user(username, tok)
+                if not u:
+                    return {"server": c.name, "ok": True, "ids": [], "missing": True}
+                ids = [int(l.get("id")) for l in (u.get("libraries") or [])
+                       if l.get("id") is not None]
+                return {"server": c.name, "ok": True, "ids": ids}
+            except Exception:
+                return {"server": c.name, "ok": False, "ids": []}
+
+        with ThreadPoolExecutor(max_workers=len(CLIENTS) or 1) as ex:
+            return list(ex.map(one, CLIENTS))
+
+    def _set_user_libraries(self, username, per_server, actor):
+        """per_server: {服务器名: [库ID...]}。逐台设置，返回明细。"""
+        done, failed = [], []
+        for c in CLIENTS:
+            if c.name not in per_server:
+                continue
+            ids = per_server[c.name]
+            try:
+                tok = c.admin_token()
+                if not tok:
+                    failed.append({"server": c.name, "err": "登录失败"}); continue
+                u = c.find_user(username, tok)
+                if not u:
+                    done.append({"server": c.name, "skip": "用户不存在"}); continue
+                if not ids:
+                    failed.append({"server": c.name, "err": "至少要选一个库"}); continue
+                c.set_user_libraries(u["id"], ids, tok)
+                done.append({"server": c.name, "count": len(ids)})
+            except urllib.error.HTTPError as e:
+                body = ""
+                try: body = e.read().decode()[:120]
+                except Exception: pass
+                failed.append({"server": c.name, "err": f"HTTP {e.code} {body}"})
+            except Exception as e:
+                failed.append({"server": c.name, "err": type(e).__name__})
+        invalidate()
+        audit(actor, "set_libraries", username,
+              f"done={len(done)} failed={len(failed)}", self._ip())
+        return {"ok": not failed, "done": done, "failed": failed}
+
+    def _fill_all_libraries(self, actor, dry=False):
+        """给所有用户补齐缺失的媒体库（只追加，不动已有选择）。"""
+        report = []
+        total_fixed = total_skip = 0
+        for c in CLIENTS:
+            try:
+                tok = c.admin_token()
+                if not tok:
+                    report.append({"server": c.name, "ok": False, "err": "登录失败"})
+                    continue
+                libs = c.libraries(tok) or []
+                all_ids = [int(l["id"]) for l in libs if l.get("id") is not None]
+                if not all_ids:
+                    report.append({"server": c.name, "ok": True, "note": "该服务器没有媒体库",
+                                   "fixed": 0, "skip": 0})
+                    continue
+                fixed = skip = errs = 0
+                users = c.users(tok) or []
+                for u in users:
+                    try:
+                        cur = [int(l.get("id")) for l in (u.get("libraries") or [])
+                               if l.get("id") is not None]
+                        # 管理员不需要指定库，跳过
+                        if u.get("isAdmin"):
+                            skip += 1; continue
+                        missing = [i for i in all_ids if i not in cur]
+                        if not missing:
+                            skip += 1; continue
+                        target = cur + missing
+                        if not dry:
+                            c.set_user_libraries(u["id"], target, tok)
+                        fixed += 1
+                    except Exception:
+                        errs += 1
+                total_fixed += fixed
+                total_skip += skip
+                report.append({"server": c.name, "ok": True, "libs": len(all_ids),
+                               "fixed": fixed, "skip": skip, "err": errs})
+            except Exception as e:
+                report.append({"server": c.name, "ok": False, "err": type(e).__name__})
+        if not dry:
+            invalidate()
+            audit(actor, "fill_all_libraries",
+                  f"fixed={total_fixed} skip={total_skip}", "", self._ip())
+        return {"ok": True, "fixed": total_fixed, "skip": total_skip,
+                "servers": report, "dry": dry}
 
     def _update_user(self, username, name, newpass, actor):
         done, failed = [], []

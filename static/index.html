@@ -152,17 +152,43 @@
     </section>
 
     <section id="page-users" class="page">
+      <div class="lib-banner" id="libBanner">
+        <div class="lib-banner-txt">
+          <b>媒体库</b>
+          <span class="muted" id="libBannerHint">新加的文件夹不会自动分配给老用户，可以一次补齐</span>
+        </div>
+        <div class="lib-banner-act">
+          <button id="libPreviewBtn" class="ghost">先预览</button>
+          <button id="libFillBtn" class="primary">一键补全所有用户</button>
+        </div>
+      </div>
+
       <div class="toolbar">
         <input id="userSearch" placeholder="搜索用户名…">
         <span id="userCount" class="muted"></span>
       </div>
       <div class="table-wrap">
         <table id="userTable">
-          <thead><tr><th>用户名</th><th>昵称</th><th>权限</th><th>所在服务器</th><th>操作</th></tr></thead>
+          <thead><tr><th>用户名</th><th>昵称</th><th>权限</th><th>媒体库</th><th>所在服务器</th><th>操作</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
     </section>
+
+    <!-- 单用户媒体库设置 -->
+    <div class="lib-modal hidden" id="libModal">
+      <div class="lib-modal-card">
+        <div class="lib-modal-head">
+          <h3 id="libModalTitle">媒体库</h3>
+          <button id="libModalClose" class="ghost">关闭</button>
+        </div>
+        <div id="libModalBody"></div>
+        <div class="lib-modal-foot">
+          <span class="muted" id="libModalHint">至少为每台服务器保留一个媒体库</span>
+          <button id="libSaveBtn" class="primary">保存</button>
+        </div>
+      </div>
+    </div>
 
     <section id="page-review" class="page">
       <h3>求歌</h3>
