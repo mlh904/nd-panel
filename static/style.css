@@ -809,7 +809,6 @@ body::after{
   background-image:radial-gradient(rgba(35,48,45,.03) .5px, transparent .9px);
   background-size:13px 13px;
 }
-#petalCanvas{position:fixed; inset:0; z-index:-1; pointer-events:none}
 
 /* ============================================================
    侧边栏：固定左侧，分组导航（参考图一）
@@ -1353,6 +1352,6 @@ input[type=checkbox]:checked::after{
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important; animation-iteration-count:1!important;
     transition-duration:.01ms!important; scroll-behavior:auto!important}
-  #petalCanvas,.ripple{display:none!important}
+  .ripple{display:none!important}
   .card,.side nav a::before{transform:none!important}
 }
