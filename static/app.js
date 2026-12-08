@@ -882,3 +882,194 @@ async function loadAudit() {
     logout(true);
   }
 })();
+
+
+
+/* ============================================================
+   梦境花海 · 动效引擎（零依赖）
+   - 花瓣飘落：Canvas 2D 粒子，绕开指针
+   - 花粉光：跟随指针的柔光
+   - 卡片 3D 倾斜：只在桌面、只在卡片上
+   - 严格尊重 prefers-reduced-motion
+   ============================================================ */
+(function () {
+  'use strict';
+
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce) return;
+
+  /* ---------- 小花图标（供 CSS mask 使用） ---------- */
+  var FLORET = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='currentColor'%3E%3Cellipse cx='12' cy='5' rx='3' ry='4.2'/%3E%3Cellipse cx='12' cy='5' rx='3' ry='4.2' transform='rotate(72 12 12)'/%3E%3Cellipse cx='12' cy='5' rx='3' ry='4.2' transform='rotate(144 12 12)'/%3E%3Cellipse cx='12' cy='5' rx='3' ry='4.2' transform='rotate(216 12 12)'/%3E%3Cellipse cx='12' cy='5' rx='3' ry='4.2' transform='rotate(288 12 12)'/%3E%3C/g%3E%3C/svg%3E\")";
+  document.documentElement.style.setProperty('--floret', FLORET);
+
+  /* ---------- 画布 ---------- */
+  var cv = document.createElement('canvas');
+  cv.id = 'petalCanvas';
+  cv.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(cv);
+  var ctx = cv.getContext('2d');
+
+  var pollen = document.createElement('div');
+  pollen.id = 'pollen';
+  pollen.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(pollen);
+
+  var W = 0, H = 0, DPR = 1;
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    cv.width = W * DPR; cv.height = H * DPR;
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+
+  /* ---------- 花瓣粒子 ---------- */
+  var pointer = { x: -999, y: -999, on: false };
+  var petals = [];
+  var COUNT = 0;
+
+  function Petal() { this.reset(true); }
+  Petal.prototype.reset = function (initial) {
+    this.x = Math.random() * W;
+    this.y = initial ? Math.random() * H : -30 - Math.random() * 60;
+    this.r = 4 + Math.random() * 6;                 // 尺寸
+    this.vy = 0.35 + Math.random() * 0.75;          // 下落速度
+    this.vx = (Math.random() - 0.5) * 0.5;
+    this.sway = Math.random() * Math.PI * 2;        // 摆动相位
+    this.swaySpeed = 0.008 + Math.random() * 0.014;
+    this.rot = Math.random() * Math.PI * 2;
+    this.rotSpeed = (Math.random() - 0.5) * 0.035;
+    this.flip = Math.random() * Math.PI * 2;        // 翻转（让花瓣有 3D 翻面感）
+    this.flipSpeed = 0.012 + Math.random() * 0.022;
+    this.alpha = 0.35 + Math.random() * 0.5;
+    // 色彩：茉莉白 / 淡紫 / 花粉金 / 淡粉
+    var hue = [44, 250, 42, 345][Math.floor(Math.random() * 4)];
+    var sat = hue === 44 ? 78 : 62;
+    var lig = hue === 44 ? 86 : 80;
+    this.fill = 'hsla(' + hue + ',' + sat + '%,' + lig + '%,';
+    this.glow = hue === 44 || hue === 42 ? 'rgba(255,217,138,' : 'rgba(169,156,245,';
+  };
+
+  function initPetals() {
+    // 少而精：桌面约 34 片，手机约 14 片，避免糊成一片
+    COUNT = W < 760 ? 14 : 34;
+    petals = [];
+    for (var i = 0; i < COUNT; i++) petals.push(new Petal());
+  }
+
+  Petal.prototype.update = function () {
+    this.sway += this.swaySpeed;
+    this.flip += this.flipSpeed;
+    this.rot += this.rotSpeed;
+    this.y += this.vy;
+    this.x += this.vx + Math.sin(this.sway) * 0.55;
+
+    // 绕开指针：被推开
+    if (pointer.on) {
+      var dx = this.x - pointer.x, dy = this.y - pointer.y;
+      var d2 = dx * dx + dy * dy;
+      if (d2 < 15000 && d2 > 1) {
+        var d = Math.sqrt(d2);
+        var push = (1 - d / 122) * 1.5;
+        this.x += (dx / d) * push;
+        this.y += (dy / d) * push * 0.6;
+        this.rotSpeed += (dx > 0 ? 0.004 : -0.004);   // 被拨动后转一下
+        this.rotSpeed = Math.max(-0.12, Math.min(0.12, this.rotSpeed));
+      }
+    }
+
+    if (this.y > H + 40 || this.x < -60 || this.x > W + 60) this.reset(false);
+  };
+
+  Petal.prototype.draw = function () {
+    var sx = Math.abs(Math.cos(this.flip));          // 翻转 → 横向压缩
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rot);
+    ctx.scale(sx < 0.12 ? 0.12 : sx, 1);
+    ctx.globalAlpha = this.alpha;
+    ctx.beginPath();
+    // 花瓣形状：尖头椭圆
+    var r = this.r;
+    ctx.moveTo(0, -r * 1.25);
+    ctx.bezierCurveTo(r * 1.05, -r * 0.5, r * 0.95, r * 0.75, 0, r * 1.25);
+    ctx.bezierCurveTo(-r * 0.95, r * 0.75, -r * 1.05, -r * 0.5, 0, -r * 1.25);
+    ctx.fillStyle = this.fill + this.alpha + ')';
+    ctx.shadowColor = this.glow + '0.55)';
+    ctx.shadowBlur = 12;
+    ctx.fill();
+    ctx.restore();
+  };
+
+  /* ---------- 指针 ---------- */
+  var tick = 0;
+  window.addEventListener('pointermove', function (e) {
+    pointer.x = e.clientX; pointer.y = e.clientY; pointer.on = true;
+    document.body.classList.add('pointer-on');
+    if (tick++ % 2 === 0) {
+      pollen.style.transform = 'translate3d(' + e.clientX + 'px,' + e.clientY + 'px,0) translate(-50%,-50%)';
+    }
+  }, { passive: true });
+  window.addEventListener('pointerleave', function () {
+    pointer.on = false; document.body.classList.remove('pointer-on');
+  });
+
+  /* ---------- 卡片 3D 倾斜（仅桌面、仅卡片） ---------- */
+  var finePointer = window.matchMedia('(pointer: fine)').matches;
+  function tilt(card) {
+    card.addEventListener('pointermove', function (e) {
+      var r = card.getBoundingClientRect();
+      var px = (e.clientX - r.left) / r.width;
+      var py = (e.clientY - r.top) / r.height;
+      card.style.setProperty('--mx', (px * 100) + '%');
+      card.style.setProperty('--my', (py * 100) + '%');
+      if (!finePointer) return;
+      var ry = (px - 0.5) * 13, rx = (0.5 - py) * 11;
+      card.style.transform = 'perspective(900px) rotateX(' + rx + 'deg) rotateY(' + ry + 'deg) translateY(-6px) scale(1.03)';
+    });
+    card.addEventListener('pointerleave', function () {
+      card.style.transform = '';
+    });
+  }
+  function bindTilts() {
+    if (!finePointer) return;
+    var cards = document.querySelectorAll('.cards > .card, .cards > .stat-card');
+    for (var i = 0; i < cards.length; i++) tilt(cards[i]);
+  }
+  bindTilts();
+  // 卡片是 JS 渲染的，重新渲染后要重绑
+  var mo = new MutationObserver(function () {
+    clearTimeout(mo._t);
+    mo._t = setTimeout(bindTilts, 120);
+  });
+  var cardHost = document.querySelector('.cards');
+  if (cardHost) mo.observe(cardHost, { childList: true, subtree: true });
+
+  /* ---------- 主循环 ---------- */
+  var visible = true;
+  document.addEventListener('visibilitychange', function () {
+    visible = !document.hidden;
+    if (visible) requestAnimationFrame(loop);
+  });
+
+  function loop() {
+    if (!visible) return;
+    ctx.clearRect(0, 0, W, H);
+    for (var i = 0; i < petals.length; i++) {
+      petals[i].update();
+      petals[i].draw();
+    }
+    requestAnimationFrame(loop);
+  }
+
+  resize(); initPetals();
+  var rz;
+  window.addEventListener('resize', function () {
+    clearTimeout(rz);
+    rz = setTimeout(function () { resize(); initPetals(); }, 200);
+  });
+  requestAnimationFrame(loop);
+
+  /* 暴露给页面切换时重绑 */
+  window.__dreamRebind = bindTilts;
+})();
