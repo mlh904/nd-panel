@@ -237,6 +237,7 @@ async function runHealth() {
     toast(bad.length ? `${bad.length} 项异常：${bad.map(b => b.name).join('、')}`
                      : `全部 ${d.summary.total} 项正常`);
     go('servers');
+    renderHealth(d);
     setTimeout(() => { if ($('#healthPanel')) $('#healthPanel').scrollIntoView({behavior: 'smooth'}); }, 380);
   } catch (e) {
     toast(e.message);
@@ -245,6 +246,19 @@ async function runHealth() {
   }
 }
 $('#healthBtn') && $('#healthBtn').addEventListener('click', runHealth);
+
+function renderHealth(d) {
+  const p = $('#healthPanel'); if (!p) return;
+  const items = d.items || [];
+  const bad = items.filter(i => !i.ok);
+  p.hidden = false;
+  p.innerHTML =
+    `<div class="hp-cap"><span class="dot ${bad.length ? 'off' : 'on'}"></span>` +
+    `自检结果　<b>${d.summary ? d.summary.ok : items.filter(i=>i.ok).length} / ${d.summary ? d.summary.total : items.length} 正常</b>` +
+    `${bad.length ? `　<span class="muted">${bad.map(b=>b.name).join('、')} 异常</span>` : ''}</div>` +
+    items.map(i => `<div class="hp-row"><span class="dot ${i.ok ? 'on' : 'off'}"></span>` +
+      `<b>${esc(i.name)}</b><span class="meta">${esc(String(i.detail == null ? '' : i.detail)).slice(0, 80)}</span></div>`).join('');
+}
 /* 自检是管理员能力，普通用户隐藏入口，避免点了报 403 */
 function syncHealthBtn() {
   const b = $('#healthBtn');
