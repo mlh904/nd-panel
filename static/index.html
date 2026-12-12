@@ -1,300 +1,230 @@
 <!DOCTYPE html>
+
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light">
-<meta name="theme-color" content="#eef0f7">
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<meta content="light" name="color-scheme"/>
+<meta content="#edf3e7" name="theme-color"/>
 <title>茉莉音乐控制台</title>
-<link rel="stylesheet" href="/style.css">
+<link href="./style.css?v=pixel-20261212" rel="stylesheet"/>
 </head>
-<body>
-
+<body data-auth="guest">
 <!-- 线条茉莉花：八瓣、金蕊、绿茎叶，全站共用 -->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <defs>
-    <g id="jasmine">
-      <g class="petals">
-        <g><ellipse class="petal" style="--i:0" cx="50" cy="31" rx="12.5" ry="16"/></g>
-        <g transform="rotate(40 50 50)"><ellipse class="petal" style="--i:1" cx="50" cy="31" rx="12.5" ry="16"/></g>
-        <g transform="rotate(80 50 50)"><ellipse class="petal" style="--i:2" cx="50" cy="31" rx="12.5" ry="16"/></g>
-        <g transform="rotate(120 50 50)"><ellipse class="petal" style="--i:3" cx="50" cy="31" rx="12.5" ry="16"/></g>
-        <g transform="rotate(160 50 50)"><ellipse class="petal" style="--i:4" cx="50" cy="31" rx="12.5" ry="16"/></g>
-        <g transform="rotate(200 50 50)"><ellipse class="petal" style="--i:5" cx="50" cy="31" rx="12.5" ry="16"/></g>
-        <g transform="rotate(240 50 50)"><ellipse class="petal" style="--i:6" cx="50" cy="31" rx="12.5" ry="16"/></g>
-        <g transform="rotate(280 50 50)"><ellipse class="petal" style="--i:7" cx="50" cy="31" rx="12.5" ry="16"/></g>
-        <g transform="rotate(320 50 50)"><ellipse class="petal" style="--i:8" cx="50" cy="31" rx="12.5" ry="16"/></g>
-        <g transform="rotate(20 50 50)"><ellipse class="petal inner" style="--i:9" cx="50" cy="38" rx="8" ry="10"/></g>
-        <g transform="rotate(110 50 50)"><ellipse class="petal inner" style="--i:10" cx="50" cy="38" rx="8" ry="10"/></g>
-        <g transform="rotate(200 50 50)"><ellipse class="petal inner" style="--i:11" cx="50" cy="38" rx="8" ry="10"/></g>
-        <g transform="rotate(290 50 50)"><ellipse class="petal inner" style="--i:12" cx="50" cy="38" rx="8" ry="10"/></g>
-      </g>
-      <circle class="heart" cx="50" cy="50" r="5.6"/>
-      <circle class="heart-dot" cx="50" cy="50" r="2"/>
-    </g>
-  </defs>
-</svg>
 
-<div id="login" class="login-wrap">
-  <form class="login-card" id="loginForm">
-    <span class="ribbon" aria-hidden="true"></span>
-    <span class="frame" aria-hidden="true"><i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i></span>
-    <div class="bloom" aria-hidden="true">
-      <svg viewBox="0 0 100 118" class="bloom-svg">
-        <path class="stem" d="M50 62 C 49 82, 51 96, 50 112"/>
-        <path class="leaf leaf-l" d="M50 92 C 36 93, 25 85, 21 72 C 37 69, 47 78, 50 92 Z"/>
-        <path class="leaf leaf-r" d="M50 92 C 64 93, 75 85, 79 72 C 63 69, 53 78, 50 92 Z"/>
-        <use href="#jasmine"/>
-      </svg>
-    </div>
-    <h1>茉莉音乐</h1>
-    <p class="sub">我的心已经等你好多年</p>
-    <div class="rule" aria-hidden="true"><i></i><b></b><i></i></div>
-    <label>账号<input id="lu" autocomplete="username" required></label>
-    <label>密码<input id="lp" type="password" autocomplete="current-password" required></label>
-    <button type="submit" id="loginBtn" class="primary">登录</button>
-    <div class="err" id="loginErr" role="alert"></div>
-    <p class="colophon">JASMINE MUSIC</p>
-  </form>
+<div class="login-wrap" id="login"><div class="login-landscape"><img alt="湖畔唱片小屋和清晨山谷" fetchpriority="high" height="840" src="./pixel-valley.png" width="1920"/><div class="landscape-title"><span class="eyebrow">JASMINE MUSIC</span><h2>在山谷里，<br/>听见好时光。</h2><p>一间唱片小屋，收藏日常的每一段旋律。</p><span class="coordinate">MUSIC IS A PLACE TO STAY.</span></div></div>
+<form class="login-card" id="loginForm"><span aria-hidden="true" class="login-mark">✦</span><span class="eyebrow">LISTEN · DISCOVER · KEEP</span>
+
+
+
+<h1>欢迎回来</h1>
+<p class="sub">用你的音乐账号，回到这片山谷。</p>
+<div aria-hidden="true" class="rule"><i></i><b></b><i></i></div>
+<label>账号<input autocomplete="username" id="lu" required=""/></label>
+<label>密码<input autocomplete="current-password" id="lp" required="" type="password"/></label>
+<button class="primary" id="loginBtn" type="submit">登录</button>
+<div class="err" id="loginErr" role="alert"></div>
+<p class="colophon">茉莉音乐 · 你的私人音乐山谷</p>
+</form>
 </div>
-
-<div id="app" class="hidden">
-  <aside class="side">
-    <div class="brand">
-      <svg class="brand-flower" viewBox="0 0 100 100" aria-hidden="true"><use href="#jasmine"/></svg>
-      <span class="brand-name">茉莉音乐<small>JASMINE MUSIC</small></span>
-    </div>
-    <nav>
-      <a data-page="overview" class="on">概览</a>
-      <a data-page="request">求歌</a>
-      <a data-page="playlist">歌单</a>
-      <a data-page="users" class="admin-only">用户</a>
-      <a data-page="plays">播放</a>
-      <a data-page="review" class="admin-only">审核</a>
-      <a data-page="servers" class="admin-only">线路</a>
-      <a data-page="audit" class="admin-only">日志</a>
-    </nav>
-    <div class="side-foot">
-      <span id="meName"></span>
-      <button id="logoutBtn">退出</button>
-    </div>
-  </aside>
-
-  <main class="main">
-    <header class="top">
-      <h2 id="pageTitle">概览</h2>
-      <button id="refreshBtn" class="ghost">刷新</button>
-    </header>
-
-    <section id="page-overview" class="page on">
-      <div class="cards" id="statCards"></div>
-      <h3>播放概览<div class="h3-act"><button id="healthBtn" class="ghost">运行自检</button></div></h3>
-      <div id="ovPlays"></div>
-      <h3>服务器状态</h3>
-      <div id="serverList" class="server-list"></div>
-    </section>
-
-    <!-- 求歌 -->
-    <section id="page-request" class="page">
-      <div class="tabs kind-tabs" id="kindTabs">
-        <button data-k="song" class="on">求歌曲</button>
-        <button data-k="artist">求歌手</button>
-      </div>
-
-      <!-- 求歌曲 -->
-      <div id="kindSong">
-      <div class="quota-bar" id="songQuota"></div>
-      <div class="tabs" id="reqTabs">
-        <button data-p="netease" class="on">网易云</button>
-        <button data-p="qq">QQ音乐</button>
-        <button data-p="kugou">酷狗</button>
-        <button data-p="kuwo">酷我</button>
-      </div>
-      <div class="search-bar">
-        <input id="reqKw" placeholder="输入歌名或歌手，回车搜索">
-        <button class="primary" id="reqSearch">搜索</button>
-      </div>
-      <div class="suggest" id="reqSuggest"></div>
-      <div id="reqResults"></div>
-      </div>
-
-      <!-- 求歌手 -->
-      <div id="kindArtist" hidden>
-        <div class="quota-bar" id="artistQuota"></div>
-        <div class="search-bar">
-          <input id="artistName" placeholder="输入歌手名，例如：周杰伦" maxlength="60">
-          <button class="primary" id="artistSubmit">提交</button>
-        </div>
-        <div class="hint">
-          提交歌手名，管理员会整理该歌手的全部歌曲加入曲库。<br>
+<div class="hidden" hidden="" id="app">
+<button aria-label="收起功能导航" class="drawer-backdrop" id="drawerBackdrop" tabindex="-1"></button><aside aria-label="功能导航" class="side" id="appDrawer"><button aria-label="关闭导航" class="drawer-close ghost" id="drawerClose">✕</button>
+<div class="brand"><div aria-hidden="true" class="pixel-flower">✦</div><span class="brand-name">茉莉音乐<small>VALLEY RADIO</small></span></div><div class="side-caption">音乐生活</div>
+<nav>
+<a class="on" data-page="overview" href="#overview" role="button"><span aria-hidden="true" class="nav-icon">▦</span><span class="nav-copy">概览<small>谷地总览</small></span></a>
+<a data-page="request" href="#request" role="button"><span aria-hidden="true" class="nav-icon">♫</span><span class="nav-copy">求歌<small>想听的旋律</small></span></a>
+<a data-page="playlist" href="#playlist" role="button"><span aria-hidden="true" class="nav-icon">▤</span><span class="nav-copy">歌单<small>收藏一段时光</small></span></a>
+<a class="admin-only" data-page="users" href="#users" role="button"><span aria-hidden="true" class="nav-icon">♧</span><span class="nav-copy">用户<small>成员与媒体库</small></span></a>
+<a data-page="plays" href="#plays" role="button"><span aria-hidden="true" class="nav-icon">◉</span><span class="nav-copy">播放<small>聆听的足迹</small></span></a>
+<a class="admin-only" data-page="review" href="#review" role="button"><span aria-hidden="true" class="nav-icon">✓</span><span class="nav-copy">审核<small>处理音乐请求</small></span></a>
+<a class="admin-only" data-page="servers" href="#servers" role="button"><span aria-hidden="true" class="nav-icon">⌁</span><span class="nav-copy">线路<small>连接与运行状态</small></span></a>
+<a class="admin-only" data-page="audit" href="#audit" role="button"><span aria-hidden="true" class="nav-icon">≡</span><span class="nav-copy">日志<small>查看操作记录</small></span></a>
+</nav>
+<div class="side-foot">
+<span id="meName"></span>
+<button id="logoutBtn">退出</button>
+</div>
+</aside>
+<main class="main">
+<header class="top"><button aria-controls="appDrawer" aria-expanded="false" aria-label="打开功能导航" class="menu-toggle ghost" id="menuToggle">☰</button>
+<h2 id="pageTitle">概览</h2>
+<button class="ghost" id="refreshBtn">刷新</button>
+</header>
+<section class="page on" id="page-overview"><div class="valley-hero"><div class="hero-caption"><span class="eyebrow">JASMINE · VALLEY RADIO</span><h1>把日子，听成风景。</h1><p>远山、湖水，和你喜欢的旋律。</p><span class="scene-tag"><i></i> 像素山谷 · 茉莉音乐</span></div><img alt="像素风的清晨山谷：湖畔唱片小屋、层叠群山与白色野花" class="hero-scene" fetchpriority="high" height="840" src="./pixel-valley.png" width="1920"/></div><div class="status-heading"><span>谷地状态</span><small>横向滑动查看数据</small></div>
+<div class="cards" id="statCards"></div>
+<h3>播放概览<div class="h3-act"><button class="ghost" id="healthBtn">运行自检</button></div></h3>
+<div id="ovPlays"></div>
+<h3>服务器状态</h3>
+<div class="server-list" id="serverList"></div>
+</section>
+<!-- 求歌 -->
+<section class="page" id="page-request">
+<div class="tabs kind-tabs" id="kindTabs">
+<button class="on" data-k="song">求歌曲</button>
+<button data-k="artist">求歌手</button>
+</div>
+<!-- 求歌曲 -->
+<div id="kindSong">
+<div class="quota-bar" id="songQuota"></div>
+<div class="tabs" id="reqTabs">
+<button class="on" data-p="netease">网易云</button>
+<button data-p="qq">QQ音乐</button>
+<button data-p="kugou">酷狗</button>
+<button data-p="kuwo">酷我</button>
+</div>
+<div class="search-bar">
+<input id="reqKw" placeholder="输入歌名或歌手，回车搜索"/>
+<button class="primary" id="reqSearch">搜索</button>
+</div>
+<div class="suggest" id="reqSuggest"></div>
+<div id="reqResults"></div>
+</div>
+<!-- 求歌手 -->
+<div hidden="" id="kindArtist">
+<div class="quota-bar" id="artistQuota"></div>
+<div class="search-bar">
+<input id="artistName" maxlength="60" placeholder="输入歌手名，例如：周杰伦"/>
+<button class="primary" id="artistSubmit">提交</button>
+</div>
+<div class="hint">
+          提交歌手名，管理员会整理该歌手的全部歌曲加入曲库。<br/>
           同名歌手不用重复提交，提交前会提醒谁在什么时候求过。
         </div>
-        <div id="artistResult"></div>
-        <h3 style="margin-top:26px">我提交过的歌手</h3>
-        <div class="table-wrap"><table id="myArtistTable">
-          <thead><tr><th>时间</th><th>歌手</th><th>状态</th></tr></thead>
-          <tbody></tbody></table></div>
-      </div>
-    </section>
-
-    <!-- 歌单 -->
-    <section id="page-playlist" class="page">
-      <div class="quota-bar" id="plQuota"></div>
-      <div class="search-bar">
-        <input id="plUrl" placeholder="粘贴歌单链接（支持网易云 / QQ音乐 / 酷狗 / 酷我）">
-        <button class="primary" id="plSubmit">提交</button>
-      </div>
-      <div class="hint">
-        把歌单链接发给管理员，审核通过后管理员会帮你加入到曲库。<br>
+<div id="artistResult"></div>
+<h3 style="margin-top:26px">我提交过的歌手</h3>
+<div class="table-wrap"><table id="myArtistTable">
+<thead><tr><th>时间</th><th>歌手</th><th>状态</th></tr></thead>
+<tbody></tbody></table></div>
+</div>
+</section>
+<!-- 歌单 -->
+<section class="page" id="page-playlist">
+<div class="quota-bar" id="plQuota"></div>
+<div class="search-bar">
+<input id="plUrl" placeholder="粘贴歌单链接（支持网易云 / QQ音乐 / 酷狗 / 酷我）"/>
+<button class="primary" id="plSubmit">提交</button>
+</div>
+<div class="hint">
+        把歌单链接发给管理员，审核通过后管理员会帮你加入到曲库。<br/>
         系统会自动识别画平台，不需要填歌单名。
       </div>
-      <div id="plResult"></div>
-    </section>
-
-    <section id="page-users" class="page">
-      <div class="lib-banner" id="libBanner">
-        <div class="lib-banner-txt">
-          <b>媒体库</b>
-          <span class="muted" id="libBannerHint">新加的文件夹不会自动分配给老用户，可以一次补齐</span>
-        </div>
-        <div class="lib-banner-act">
-          <button id="libPreviewBtn" class="ghost">先预览</button>
-          <button id="libFillBtn" class="primary">一键补全所有用户</button>
-        </div>
-      </div>
-
-      <div class="toolbar">
-        <input id="userSearch" placeholder="搜索用户名…">
-        <span id="userCount" class="muted"></span>
-      </div>
-      <div class="table-wrap">
-        <table id="userTable">
-          <thead><tr><th>用户名</th><th>昵称</th><th>权限</th><th>媒体库</th><th>所在服务器</th><th>操作</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- 单用户媒体库设置 -->
-    <div class="lib-modal hidden" id="libModal">
-      <div class="lib-modal-card">
-        <div class="lib-modal-head">
-          <h3 id="libModalTitle">媒体库</h3>
-          <button id="libModalClose" class="ghost">关闭</button>
-        </div>
-        <div id="libModalBody"></div>
-        <div class="lib-modal-foot">
-          <span class="muted" id="libModalHint">至少为每台服务器保留一个媒体库</span>
-          <button id="libSaveBtn" class="primary">保存</button>
-        </div>
-      </div>
-    </div>
-
-    <section id="page-review" class="page">
-      <h3>求歌</h3>
-      <div class="filter-bar" id="reqFilter">
-        <button data-f="todo" class="on">未上传<span class="fc">0</span></button>
-        <button data-f="pending">待审核<span class="fc">0</span></button>
-        <button data-f="approved">已通过<span class="fc">0</span></button>
-        <button data-f="rejected">已拒绝<span class="fc">0</span></button>
-        <button data-f="uploaded">已上传<span class="fc">0</span></button>
-        <button data-f="all">全部<span class="fc">0</span></button>
-      </div>
-      <div class="batch-bar" id="reqBatchBar">
-        <label class="chk"><input type="checkbox" id="reqSelAll"> 全选</label>
-        <span class="muted" id="reqSelCount">已选 0</span>
-        <button data-k="request" data-s="approved" class="batch-act">批量通过</button>
-        <button data-k="request" data-s="uploaded" class="batch-act">标为已上传</button>
-        <button data-k="request" data-s="rejected" class="batch-act danger">批量拒绝</button>
-        <button data-k="request" data-del="1" class="batch-act danger">批量删除</button>
-      </div>
-      <div class="table-wrap"><table id="reqTable">
-        <thead><tr><th style="width:38px"><input type="checkbox" id="reqHead"></th><th>时间</th><th>用户</th><th>歌曲</th><th>票数</th><th>状态</th><th>操作</th></tr></thead>
-        <tbody></tbody></table></div>
-
-      <h3>歌单</h3>
-      <div class="filter-bar" id="plFilter">
-        <button data-f="todo" class="on">未上传<span class="fc">0</span></button>
-        <button data-f="pending">待审核<span class="fc">0</span></button>
-        <button data-f="approved">已通过<span class="fc">0</span></button>
-        <button data-f="rejected">已拒绝<span class="fc">0</span></button>
-        <button data-f="uploaded">已上传<span class="fc">0</span></button>
-        <button data-f="all">全部<span class="fc">0</span></button>
-      </div>
-      <div class="batch-bar" id="plBatchBar">
-        <label class="chk"><input type="checkbox" id="plSelAll"> 全选</label>
-        <span class="muted" id="plSelCount">已选 0</span>
-        <button data-k="playlist" data-s="approved" class="batch-act">批量通过</button>
-        <button data-k="playlist" data-s="uploaded" class="batch-act">标为已上传</button>
-        <button data-k="playlist" data-s="rejected" class="batch-act danger">批量拒绝</button>
-        <button data-k="playlist" data-del="1" class="batch-act danger">批量删除</button>
-      </div>
-      <div class="table-wrap"><table id="plTable">
-        <thead><tr><th style="width:38px"><input type="checkbox" id="plHead"></th><th>时间</th><th>用户</th><th>歌单链接</th><th>状态</th><th>操作</th></tr></thead>
-        <tbody></tbody></table></div>
-
-      <h3>求歌手</h3>
-      <div class="filter-bar" id="arFilter">
-        <button data-f="todo" class="on">未上传<span class="fc">0</span></button>
-        <button data-f="pending">待审核<span class="fc">0</span></button>
-        <button data-f="approved">已通过<span class="fc">0</span></button>
-        <button data-f="rejected">已拒绝<span class="fc">0</span></button>
-        <button data-f="uploaded">已上传<span class="fc">0</span></button>
-        <button data-f="all">全部<span class="fc">0</span></button>
-      </div>
-      <div class="batch-bar" id="arBatchBar">
-        <label class="chk"><input type="checkbox" id="arSelAll"> 全选</label>
-        <span class="muted" id="arSelCount">已选 0</span>
-        <button data-k="artist" data-s="approved" class="batch-act">批量通过</button>
-        <button data-k="artist" data-s="uploaded" class="batch-act">标为已上传</button>
-        <button data-k="artist" data-s="rejected" class="batch-act danger">批量拒绝</button>
-        <button data-k="artist" data-del="1" class="batch-act danger">批量删除</button>
-      </div>
-      <div class="table-wrap"><table id="arTable">
-        <thead><tr><th style="width:38px"><input type="checkbox" id="arHead"></th><th>时间</th><th>用户</th><th>歌手</th><th>状态</th><th>操作</th></tr></thead>
-        <tbody></tbody></table></div>
-    </section>
-
-    <section id="page-servers" class="page">
-      <div id="serverDetail" class="server-list"></div>
-      <div id="healthPanel" class="panel" hidden></div>
-    </section>
-
-    <section id="page-plays" class="page">
-      <div id="playsBody"></div>
-    </section>
-
-    <section id="page-audit" class="page">
-      <div class="table-wrap"><table id="auditTable">
-        <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>详情</th></tr></thead>
-        <tbody></tbody></table></div>
-    </section>
-  </main>
+<div id="plResult"></div>
+</section>
+<section class="page" id="page-users">
+<div class="lib-banner" id="libBanner">
+<div class="lib-banner-txt">
+<b>媒体库</b>
+<span class="muted" id="libBannerHint">新加的文件夹不会自动分配给老用户，可以一次补齐</span>
 </div>
-
-
+<div class="lib-banner-act">
+<button class="ghost" id="libPreviewBtn">先预览</button>
+<button class="primary" id="libFillBtn">一键补全所有用户</button>
+</div>
+</div><div class="batch-result" hidden="" id="libBatchResult" role="status"></div>
+<div class="toolbar">
+<input id="userSearch" placeholder="搜索用户名…"/>
+<span class="muted" id="userCount"></span>
+</div>
+<div class="table-wrap">
+<table id="userTable">
+<thead><tr><th>用户名</th><th>昵称</th><th>权限</th><th>媒体库</th><th>所在服务器</th><th>操作</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</section>
+<!-- 单用户媒体库设置 -->
+<div aria-labelledby="libModalTitle" aria-modal="true" class="lib-modal hidden" id="libModal" role="dialog">
+<div class="lib-modal-card">
+<div class="lib-modal-head">
+<h3 id="libModalTitle">媒体库</h3>
+<button class="ghost" id="libModalClose">关闭</button>
+</div>
+<div id="libModalBody"></div>
+<div class="lib-modal-foot">
+<span class="muted" id="libModalHint">至少为每台服务器保留一个媒体库</span>
+<button class="primary" id="libSaveBtn">保存</button>
+</div>
+</div>
+</div>
+<section class="page" id="page-review">
+<h3>求歌</h3>
+<div class="filter-bar" id="reqFilter">
+<button class="on" data-f="todo">未上传<span class="fc">0</span></button>
+<button data-f="pending">待审核<span class="fc">0</span></button>
+<button data-f="approved">已通过<span class="fc">0</span></button>
+<button data-f="rejected">已拒绝<span class="fc">0</span></button>
+<button data-f="uploaded">已上传<span class="fc">0</span></button>
+<button data-f="all">全部<span class="fc">0</span></button>
+</div>
+<div class="batch-bar" id="reqBatchBar">
+<label class="chk"><input id="reqSelAll" type="checkbox"/> 全选</label>
+<span class="muted" id="reqSelCount">已选 0</span>
+<button class="batch-act" data-k="request" data-s="approved">批量通过</button>
+<button class="batch-act" data-k="request" data-s="uploaded">标为已上传</button>
+<button class="batch-act danger" data-k="request" data-s="rejected">批量拒绝</button>
+<button class="batch-act danger" data-del="1" data-k="request">批量删除</button>
+</div>
+<div class="table-wrap"><table id="reqTable">
+<thead><tr><th style="width:38px"><input id="reqHead" type="checkbox"/></th><th>时间</th><th>用户</th><th>歌曲</th><th>票数</th><th>状态</th><th>操作</th></tr></thead>
+<tbody></tbody></table></div>
+<h3>歌单</h3>
+<div class="filter-bar" id="plFilter">
+<button class="on" data-f="todo">未上传<span class="fc">0</span></button>
+<button data-f="pending">待审核<span class="fc">0</span></button>
+<button data-f="approved">已通过<span class="fc">0</span></button>
+<button data-f="rejected">已拒绝<span class="fc">0</span></button>
+<button data-f="uploaded">已上传<span class="fc">0</span></button>
+<button data-f="all">全部<span class="fc">0</span></button>
+</div>
+<div class="batch-bar" id="plBatchBar">
+<label class="chk"><input id="plSelAll" type="checkbox"/> 全选</label>
+<span class="muted" id="plSelCount">已选 0</span>
+<button class="batch-act" data-k="playlist" data-s="approved">批量通过</button>
+<button class="batch-act" data-k="playlist" data-s="uploaded">标为已上传</button>
+<button class="batch-act danger" data-k="playlist" data-s="rejected">批量拒绝</button>
+<button class="batch-act danger" data-del="1" data-k="playlist">批量删除</button>
+</div>
+<div class="table-wrap"><table id="plTable">
+<thead><tr><th style="width:38px"><input id="plHead" type="checkbox"/></th><th>时间</th><th>用户</th><th>歌单链接</th><th>状态</th><th>操作</th></tr></thead>
+<tbody></tbody></table></div>
+<h3>求歌手</h3>
+<div class="filter-bar" id="arFilter">
+<button class="on" data-f="todo">未上传<span class="fc">0</span></button>
+<button data-f="pending">待审核<span class="fc">0</span></button>
+<button data-f="approved">已通过<span class="fc">0</span></button>
+<button data-f="rejected">已拒绝<span class="fc">0</span></button>
+<button data-f="uploaded">已上传<span class="fc">0</span></button>
+<button data-f="all">全部<span class="fc">0</span></button>
+</div>
+<div class="batch-bar" id="arBatchBar">
+<label class="chk"><input id="arSelAll" type="checkbox"/> 全选</label>
+<span class="muted" id="arSelCount">已选 0</span>
+<button class="batch-act" data-k="artist" data-s="approved">批量通过</button>
+<button class="batch-act" data-k="artist" data-s="uploaded">标为已上传</button>
+<button class="batch-act danger" data-k="artist" data-s="rejected">批量拒绝</button>
+<button class="batch-act danger" data-del="1" data-k="artist">批量删除</button>
+</div>
+<div class="table-wrap"><table id="arTable">
+<thead><tr><th style="width:38px"><input id="arHead" type="checkbox"/></th><th>时间</th><th>用户</th><th>歌手</th><th>状态</th><th>操作</th></tr></thead>
+<tbody></tbody></table></div>
+</section>
+<section class="page" id="page-servers">
+<div class="server-list" id="serverDetail"></div>
+<div class="panel" hidden="" id="healthPanel"></div>
+</section>
+<section class="page" id="page-plays">
+<div id="playsBody"></div>
+</section>
+<section class="page" id="page-audit">
+<div class="table-wrap"><table id="auditTable">
+<thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>详情</th></tr></thead>
+<tbody></tbody></table></div>
+</section>
+</main>
+</div>
 <!-- 登录成功后的翻书过场 -->
-<div id="bookScene" class="book-scene hidden" aria-hidden="true">
-  <div class="book">
-    <div class="leaf-page">
-      <span class="frame"><i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i></span>
-      <svg class="page-flower" viewBox="0 0 100 100"><use href="#jasmine"/></svg>
-      <p class="page-title">概览</p>
-      <p class="page-sub">一册花香，静待聆听</p>
-    </div>
-    <div class="cover">
-      <div class="cover-front">
-        <span class="frame"><i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i></span>
-        <svg class="cover-flower" viewBox="0 0 100 100"><use href="#jasmine"/></svg>
-        <h2>茉莉音乐</h2>
-        <p>JASMINE MUSIC</p>
-      </div>
-      <div class="cover-back"></div>
-    </div>
-  </div>
-</div>
 
-<div id="toast" class="toast" role="status"></div>
-<script src="/app.js"></script>
+<div aria-live="polite" class="toast" id="toast" role="status"></div>
+<script src="./app.js?v=pixel-20261212"></script>
 </body>
 </html>

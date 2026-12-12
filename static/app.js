@@ -3,6 +3,10 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
 let TOKEN = localStorage.getItem('nd_token') || '';
 let IS_ADMIN = false;
+let SESSION_EPOCH = 0;
+const INFLIGHT = new Set();
+let MODAL_EPOCH = 0;
+let LIB_BUSY = false;
 let USERS = [];
 let pollTimer = null;
 let curPlat = 'netease';
@@ -11,6 +15,7 @@ let REQ_ROWS = [], PL_ROWS = [];
 const PLAT_NAMES = { netease: '网易云', qq: 'QQ音乐', kugou: '酷狗', kuwo: '酷我' };
 
 function toast(msg, ms = 2600) {
+  if (!TOKEN || msg === '已忽略旧会话的响应' || msg.includes('aborted') || msg === '登录已过期') return;
   const t = $('#toast');
   t.textContent = msg;
   t.classList.add('show');
@@ -19,20 +24,37 @@ function toast(msg, ms = 2600) {
 }
 
 async function api(path, opts = {}) {
-  const r = await fetch(path, {
-    ...opts,
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Panel-Request': '1',
-      ...(TOKEN ? { Authorization: 'Bearer ' + TOKEN } : {}),
-      ...(opts.headers || {}),
-    },
-  });
-  let d = {};
-  try { d = await r.json(); } catch (e) { d = {}; }
-  if (r.status === 401) { logout(true); throw new Error('登录已失效'); }
-  if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
-  return d;
+  const epoch = SESSION_EPOCH, token = TOKEN;
+  const controller = new AbortController();
+  INFLIGHT.add(controller);
+  const isLogin = path === '/api/login';
+  try {
+    const r = await fetch(path, {
+      ...opts, signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', 'X-Panel-Request': '1',
+        ...(!isLogin && token ? {Authorization: 'Bearer ' + token} : {}),
+        ...(opts.headers || {}) },
+    });
+    let d = {};
+    try { d = await r.json(); } catch (_) {}
+    if (epoch !== SESSION_EPOCH || (!isLogin && token !== TOKEN)) {
+      throw new DOMException('已忽略旧会话的响应', 'AbortError');
+    }
+    if (r.status === 401 && !isLogin) {
+      logout(true);
+      $('#loginErr').textContent = '登录已过期，请重新登录。';
+      throw new DOMException('登录已过期', 'AbortError');
+    }
+    if (!r.ok) {
+      const err = new Error(d.error || (r.status === 401 ? '账号或密码错误' : '请求未完成，请查看结果'));
+      err.result = d; throw err;
+    }
+    return d;
+  } finally { INFLIGHT.delete(controller); }
+}
+function cancelSessionRequests() {
+  SESSION_EPOCH++;
+  INFLIGHT.forEach(c => c.abort()); INFLIGHT.clear();
 }
 
 function esc(s) {
@@ -59,7 +81,9 @@ $('#loginForm').addEventListener('submit', async e => {
       method: 'POST',
       body: JSON.stringify({ username: $('#lu').value.trim(), password: $('#lp').value }),
     });
+    cancelSessionRequests();
     TOKEN = d.token;
+    $('#lp').value = '';
     localStorage.setItem('nd_token', TOKEN);
     IS_ADMIN = !!d.isAdmin;
     playBookThenEnter(d.username);
@@ -71,21 +95,15 @@ $('#loginForm').addEventListener('submit', async e => {
 });
 
 /* 登录成功：翻书过场。概览在书后先行渲染，动画结束揭页即见。 */
-function playBookThenEnter(username) {
-  const scene = $('#bookScene');
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  enterApp(username);
-  if (reduce || !scene) return;
-  scene.classList.remove('hidden');
-  requestAnimationFrame(() => requestAnimationFrame(() => scene.classList.add('open')));
-  setTimeout(() => scene.classList.add('fade'), 1400);
-  setTimeout(() => {
-    scene.classList.add('hidden');
-    scene.classList.remove('open', 'fade');
-  }, 1900);
-}
+function playBookThenEnter(username) { enterApp(username); }
 
 function enterApp(username) {
+  if (!TOKEN) return;
+  document.body.dataset.auth = 'user';
+  document.body.dataset.role = IS_ADMIN ? 'admin' : 'member';
+  $('#app').hidden = false;
+  $('#login').hidden = true;
+  $('#loginErr').textContent = '';
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
   $('#meName').textContent = username;
@@ -93,6 +111,7 @@ function enterApp(username) {
   const allowed = IS_ADMIN ? null : ['overview', 'plays', 'request', 'playlist'];
   $$('.side nav a').forEach(a => {
     const ok = !allowed || allowed.includes(a.dataset.page);
+    a.hidden = !ok;
     a.style.display = ok ? '' : 'none';
   });
   if (allowed && !allowed.includes(curPage)) go('overview');
@@ -101,12 +120,24 @@ function enterApp(username) {
 }
 
 function logout(silent) {
-  if (!silent && TOKEN) api('/api/logout', { method: 'POST' }).catch(() => {});
-  TOKEN = '';
-  localStorage.removeItem('nd_token');
-  clearInterval(pollTimer);
-  $('#app').classList.add('hidden');
-  $('#login').classList.remove('hidden');
+  const oldToken = TOKEN;
+  cancelSessionRequests(); TOKEN = ''; IS_ADMIN = false; curPage = 'overview';
+  localStorage.removeItem('nd_token'); clearInterval(pollTimer); pollTimer = null;
+  document.body.dataset.auth = 'guest'; document.body.dataset.role = '';
+  document.body.classList.remove('drawer-open'); document.body.style.overflow = '';
+  $('#app').classList.add('hidden'); $('#app').hidden = true;
+  $('#login').classList.remove('hidden'); $('#login').hidden = false;
+  $('#meName').textContent = ''; $('#lp').value = '';
+  USERS = []; REQ_ROWS = []; PL_ROWS = []; AR_ROWS = [];
+  LIB_ALL = null; LIB_CUR_USER = null; LIB_CUR_SEL = {}; MODAL_EPOCH++;
+  $('#libModal').classList.add('hidden'); $('#libModalBody').replaceChildren();
+  ['statCards','serverList','ovPlays','playsBody','serverDetail','reqResults','artistResult','plResult'].forEach(id=>$('#'+id)?.replaceChildren());
+  $$('#userTable tbody, #reqTable tbody, #plTable tbody, #arTable tbody, #auditTable tbody').forEach(e=>e.replaceChildren());
+  const hp=$('#healthPanel'); if(hp) { hp.hidden=true; hp.replaceChildren(); }
+  $('#toast').classList.remove('show');
+  $$('.page').forEach(p=>p.classList.remove('on'));
+  syncHealthBtn(); window.scrollTo({top:0,behavior:'instant'});
+  if (!silent && oldToken) fetch('/api/logout', {method:'POST', headers:{Authorization:'Bearer '+oldToken,'X-Panel-Request':'1'}}).catch(()=>{});
 }
 
 $('#logoutBtn').addEventListener('click', () => logout(false));
@@ -119,6 +150,10 @@ const TITLES = {
 };
 
 function go(page) {
+  if (!TOKEN || document.body.dataset.auth !== 'user') return;
+  if (!TITLES[page]) page='overview';
+  document.body.classList.remove('drawer-open');
+  $('#menuToggle')?.setAttribute('aria-expanded','false');
   if (!IS_ADMIN && ['users', 'review', 'servers', 'audit'].includes(page)) return;
   curPage = page;
   $$('.side nav a').forEach(a => a.classList.toggle('on', a.dataset.page === page));
@@ -187,6 +222,7 @@ async function loadOverviewPlays(force) {
     html += `<div class="trend-wrap"><div class="trend-cap">最近 30 天播放</div>${sparkBars(d.trend)}</div>`;
     box.innerHTML = html;
   } catch (e) {
+    if(e.name === 'AbortError' || !TOKEN) return;
     box.innerHTML = stateBox('error', '播放数据读取失败', e.message,
       `<button class="ghost" onclick="loadOverviewPlays(true)">重试</button>`);
   }
@@ -222,6 +258,7 @@ async function loadPlays() {
         : stateBox('empty', '还没有播放记录', '')}
     `;
   } catch (e) {
+    if(e.name === 'AbortError' || !TOKEN) return;
     box.innerHTML = stateBox('error', '播放数据读取失败', e.message,
       `<button class="ghost" onclick="loadPlays()">重试</button>`);
   }
@@ -255,7 +292,7 @@ function renderHealth(d) {
   p.innerHTML =
     `<div class="hp-cap"><span class="dot ${bad.length ? 'off' : 'on'}"></span>` +
     `自检结果　<b>${d.summary ? d.summary.ok : items.filter(i=>i.ok).length} / ${d.summary ? d.summary.total : items.length} 正常</b>` +
-    `${bad.length ? `　<span class="muted">${bad.map(b=>b.name).join('、')} 异常</span>` : ''}</div>` +
+    `${bad.length ? `　<span class="muted">${bad.map(b=>esc(b.name)).join('、')} 异常</span>` : ''}</div>` +
     items.map(i => `<div class="hp-row"><span class="dot ${i.ok ? 'on' : 'off'}"></span>` +
       `<b>${esc(i.name)}</b><span class="meta">${esc(String(i.detail == null ? '' : i.detail)).slice(0, 80)}</span></div>`).join('');
 }
@@ -291,7 +328,7 @@ async function loadSuggest() {
 /* ---------- 审核页快捷键 ---------- */
 let cursorRow = -1;
 document.addEventListener('keydown', e => {
-  if (curPage !== 'review') return;
+  if (!TOKEN || !IS_ADMIN || curPage !== 'review' || !$('#libModal').classList.contains('hidden')) return;
   const tag = (e.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || e.ctrlKey || e.metaKey || e.altKey) return;
   const rows = $$('#reqTable tbody tr').filter(r => r.querySelector('.acts button'));
@@ -357,7 +394,7 @@ async function loadQuota() {
     $('#plQuota').innerHTML = quotaHtml('本月歌单', p.used, p.limit);
     const a = d.artist;
     if (a && $('#artistQuota')) $('#artistQuota').innerHTML = quotaHtml('本月求歌手', a.used, a.limit);
-  } catch (e) { /* 静默 */ }
+  } catch (e) { if(TOKEN && e.name !== 'AbortError') { $('#songQuota').textContent='额度暂时读取失败，请刷新重试'; $('#artistQuota').textContent='额度暂时读取失败，请刷新重试'; } }
 }
 
 function quotaHtml(label, used, limit) {
@@ -389,7 +426,7 @@ function renderUsers() {
       <td data-l="用户名">${esc(u.username)}</td>
       <td data-l="昵称">${esc(u.name)}</td>
       <td data-l="权限">${u.isAdmin ? '<span class="badge admin">管理员</span>' : '<span class="badge">普通</span>'}</td>
-      <td data-l="媒体库">${u.username ? `<span class="lib-cell" data-u="${esc(u.username)}" title="点击设置媒体库">设置</span>` : '<span class="muted" style="font-size:12px">—</span>'}</td>
+      <td data-l="媒体库">${u.username ? `<button class="lib-cell" data-act="lib" data-u="${esc(u.username)}" title="点击设置媒体库">${Object.entries(u.servers).map(([name,v])=>`${esc(name.replace('茉莉音乐',''))} ${v.isAdmin ? '全部' : (v.libraryCount ?? '—')}`).join(' · ')}</button>` : '<span class="muted" style="font-size:12px">—</span>'}</td>
       <td class="srv-cell" data-l="服务器">${Object.keys(u.servers).map(esc).join('、')}</td>
       <td><div class="acts">
         ${u.username ? `<button data-act="lib" data-u="${esc(u.username)}">媒体库</button>` : ''}
@@ -420,18 +457,25 @@ function libNameOf(server, id) {
 }
 
 async function openLibModal(username) {
+  if(!IS_ADMIN || !TOKEN || !username) return;
+  const instance=++MODAL_EPOCH;
+  $('#libSaveBtn').disabled=true;
+  $('#libSaveBtn').textContent='保存';
+  window.__libLastFocus=document.activeElement;
   LIB_CUR_USER = username;
   LIB_CUR_SEL = {};
   $('#libModalTitle').textContent = `媒体库 · ${username}`;
   $('#libModalBody').innerHTML = '<div class="lib-loading">正在读取三台服务器…</div>';
   $('#libModal').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
+  $('#libModalClose').focus();
 
   try {
     const [all, cur] = await Promise.all([
-      fetchLibraries(),
+      fetchLibraries(true),
       api('/api/user/libraries?username=' + encodeURIComponent(username)),
     ]);
+    if(instance !== MODAL_EPOCH || LIB_CUR_USER !== username || !TOKEN) return;
     const curMap = {};
     (cur.servers || []).forEach(x => { curMap[x.server] = x; });
 
@@ -440,7 +484,8 @@ async function openLibModal(username) {
         return `<div class="lib-group"><div class="lib-group-head"><b>${esc(s.server)}</b>
           <span class="muted">读取失败：${esc(s.err || '')}</span></div></div>`;
       }
-      const c = curMap[s.server] || { ids: [] };
+      const c = curMap[s.server];
+      if(!c || !c.ok || c.missing) return `<div class="lib-group"><div class="lib-group-head"><b>${esc(s.server)}</b></div><p class="muted">${c?.missing ? '该线路没有此用户，跳过' : '用户权限读取失败，请关闭后重试'}</p></div>`;
       const sel = new Set((c.ids || []).map(String));
       LIB_CUR_SEL[s.server] = sel;
       const missing = c.missing ? '<span class="lib-tag bad">该服务器没有此用户</span>' : '';
@@ -462,15 +507,18 @@ async function openLibModal(username) {
         </div>
       </div>`;
     }).join('') || '<div class="lib-loading">没有可用的服务器</div>';
+    $('#libSaveBtn').disabled=!Object.keys(LIB_CUR_SEL).length;
   } catch (e) {
-    $('#libModalBody').innerHTML = `<div class="err-box">${esc(e.message)}</div>`;
+    if(instance === MODAL_EPOCH && TOKEN && e.name !== 'AbortError') $('#libModalBody').innerHTML = `<div class="err-box">${esc(e.message)}</div>`;
   }
 }
 
 function closeLibModal() {
+  MODAL_EPOCH++;
   $('#libModal').classList.add('hidden');
   document.body.style.overflow = '';
   LIB_CUR_USER = null;
+  window.__libLastFocus?.focus();
 }
 
 if ($('#libModal')) {
@@ -480,6 +528,12 @@ if ($('#libModal')) {
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !$('#libModal').classList.contains('hidden')) closeLibModal();
+    if(e.key==='Tab' && !$('#libModal').classList.contains('hidden')) {
+      const items=$$('button,input',$('#libModal')).filter(x=>!x.disabled && x.getClientRects().length);
+      const first=items[0],last=items.at(-1);
+      if(e.shiftKey && document.activeElement===first){e.preventDefault();last.focus();}
+      if(!e.shiftKey && document.activeElement===last){e.preventDefault();first.focus();}
+    }
   });
 
   // 勾选变化
@@ -531,54 +585,56 @@ if ($('#libModal')) {
       toast(`${empty} 至少要保留一个媒体库`);
       return;
     }
+    if(!Object.keys(payload).length) return toast('没有可保存的线路');
+    const instance=MODAL_EPOCH, targetUser=LIB_CUR_USER;
     const btn = $('#libSaveBtn');
     btn.disabled = true; btn.textContent = '保存中…';
     try {
       const d = await api('/api/user/libraries/set', {
         method: 'POST',
-        body: JSON.stringify({ username: LIB_CUR_USER, libraries: payload }),
+        body: JSON.stringify({ username: targetUser, libraries: payload }),
       });
+      if(instance !== MODAL_EPOCH || targetUser !== LIB_CUR_USER) return;
       if (d.ok) {
-        toast(`已更新 ${LIB_CUR_USER} 的媒体库`);
+        toast(`已更新 ${targetUser} 的媒体库`);
         closeLibModal();
-        renderUsers();
+        loadUsers(true);
       } else {
         toast('部分失败：' + (d.failed || []).map(f => `${f.server} ${f.err || f.skip || ''}`).join('，'));
       }
     } catch (err) {
       toast(err.message);
     } finally {
-      btn.disabled = false; btn.textContent = '保存';
+      if(instance === MODAL_EPOCH) { btn.disabled = false; btn.textContent = '保存'; }
     }
   });
 }
 
 /* 一键补全 */
 async function fillAllLibraries(dry) {
-  const btn = dry ? $('#libPreviewBtn') : $('#libFillBtn');
-  const old = btn.textContent;
-  btn.disabled = true; btn.textContent = dry ? '预览中…' : '补全中…';
+  if(LIB_BUSY || !IS_ADMIN || !TOKEN) return;
+  LIB_BUSY=true;
+  const epoch=SESSION_EPOCH;
+  $('#libPreviewBtn').disabled=true; $('#libFillBtn').disabled=true;
+  const result=$('#libBatchResult'); result.hidden=false;
+  result.textContent=dry ? '正在检查三条线路…' : '正在补齐媒体库，请等待结果，勿重复提交。';
   try {
-    const d = await api('/api/libraries/fill-all', {
-      method: 'POST',
-      body: JSON.stringify({ dry: !!dry }),
-    });
-    const lines = (d.servers || []).map(s =>
-      s.ok === false ? `${s.server}：失败 ${s.err || ''}`
-                     : `${s.server}：${s.fixed} 个待补 / ${s.skip} 个已完整`
-    ).join('\n');
-    if (dry) {
-      $('#libBannerHint').textContent = `需补 ${d.fixed} 个用户，已完整 ${d.skip} 个`;
-      alert(`预览结果（未修改任何数据）\n\n${lines}\n\n合计需补 ${d.fixed} 个用户。`);
-    } else {
-      toast(`已补全 ${d.fixed} 个用户`);
-      $('#libBannerHint').textContent = `上次补全 ${d.fixed} 个用户，跳过 ${d.skip} 个`;
-      alert(`补全完成\n\n${lines}`);
+    const d=await api('/api/libraries/fill-all',{method:'POST',body:JSON.stringify({dry:!!dry})});
+    if(d.ok === false) { const err=new Error(d.error || '部分线路未完成'); err.result=d; throw err; }
+    if(epoch !== SESSION_EPOCH) return;
+    const errors=(d.servers||[]).reduce((n,s)=>n+Number(s.err||0),0);
+    result.innerHTML=`<strong>${dry ? '预览结果' : '执行结果'}：${d.fixed} 条用户记录${dry ? '待补齐' : '已补齐'}，跳过 ${d.skip} 条</strong>`+
+      (d.servers||[]).map(s=>`<p>${esc(s.server)}：${s.ok===false ? '读取失败 '+esc(String(s.err||'')) : `${s.fixed} 条${dry?'待补':'已补'} · 跳过 ${s.skip} · 失败 ${Number(s.err)||0}`}</p>`).join('');
+    $('#libBannerHint').textContent=dry?'预览未修改数据；数量按各线路用户记录累计。':'补全结果已列在下方。新建媒体库后可再次检查。';
+    if(!dry) loadUsers(true);
+  } catch(e) {
+    if(epoch===SESSION_EPOCH && TOKEN) {
+      const report=e.result;
+      result.innerHTML=report?.servers ? `<strong>部分完成：${Number(report.fixed)||0} 条已补齐，存在失败。</strong>` + report.servers.map(x=>`<p>${esc(x.server)}：完成 ${Number(x.fixed)||0} · 失败 ${esc(String(x.err||0))}</p>`).join('') : '未确认全部完成：'+esc(e.message)+'。请先预览核对缺口，再决定是否重试。';
     }
-  } catch (e) {
-    toast(e.message);
   } finally {
-    btn.disabled = false; btn.textContent = old;
+    LIB_BUSY=false;
+    $('#libPreviewBtn').disabled=false; $('#libFillBtn').disabled=false;
   }
 }
 
@@ -664,6 +720,7 @@ async function doSearch() {
       </div>`).join('');
     box._res = res;
   } catch (e) {
+    if(e.name === 'AbortError' || !TOKEN) return;
     box.innerHTML = stateBox('error', '搜索失败', e.message,
       '<button class="ghost" onclick="doSearch()">重试</button>');
   }
@@ -784,6 +841,7 @@ async function loadReview() {
     renderReqTable();
     renderPlTable();
     renderArTable();
+    $$('#reqHead,#reqSelAll,#plHead,#plSelAll,#arHead,#arSelAll').forEach(c=>{c.checked=false;c.indeterminate=false;});
     updateSel('request');
     updateSel('playlist');
     updateSel('artist');
@@ -890,6 +948,7 @@ if ($('#artistSubmit')) {
     const name = ($('#artistName').value || '').trim();
     if (!name) return toast('请输入歌手名');
     const btn = $('#artistSubmit');
+    if(btn.disabled) return;
     btn.disabled = true;
     try {
       await api('/api/artists/submit', {
@@ -1084,112 +1143,41 @@ async function loadAudit() {
 /* ---------- 启动 ---------- */
 (async function boot() {
   if (!TOKEN) return;
+  const epoch=SESSION_EPOCH;
+  $('#loginErr').textContent='正在验证登录状态…';
   try {
     const d = await api('/api/me');
-    IS_ADMIN = !!d.isAdmin;
-    enterApp(d.username);
+    if (epoch !== SESSION_EPOCH) return;
+    IS_ADMIN = !!d.isAdmin; enterApp(d.username);
   } catch (e) {
-    logout(true);
+    if(epoch === SESSION_EPOCH) logout(true);
   }
 })();
 
-/* ============================================================
-   花草仪表盘 v4 · 交互引擎（零依赖，纯增强）
-   - 统计卡 3D 倾斜 + 可拖动（只改视觉位置，双击复位）
-   - 点击水波纹
-   - 轻量花瓣
-   - 尊重 prefers-reduced-motion
-   功能逻辑零改动
-   ============================================================ */
-(function () {
-  'use strict';
-
-  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var fine = window.matchMedia('(hover: hover)').matches;
-
-  /* ---------- 点击水波纹 ---------- */
-  if (!reduce) {
-    document.addEventListener('pointerdown', function (e) {
-      var R = document.createElement('div');
-      R.className = 'ripple';
-      var s = 64 + Math.random() * 40;
-      R.style.width = R.style.height = s + 'px';
-      R.style.left = e.clientX + 'px';
-      R.style.top = e.clientY + 'px';
-      document.body.appendChild(R);
-      setTimeout(function () { if (R.parentNode) R.parentNode.removeChild(R); }, 800);
-    }, { passive: true });
-  }
-
-  /* ---------- 统计卡：3D 倾斜 + 拖动 ---------- */
-  function bindCard(card) {
-    if (card.__g) return;
-    var S = card.__g = { ox: 0, oy: 0, drag: null };
-    function restT() { return 'translate3d(' + S.ox + 'px,' + S.oy + 'px,0)'; }
-
-    card.addEventListener('pointermove', function (e) {
-      var r = card.getBoundingClientRect();
-      var px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
-      card.style.setProperty('--mx', (px * 100) + '%');
-      card.style.setProperty('--my', (py * 100) + '%');
-      if (!fine || reduce) return;
-      if (S.drag) {
-        S.ox = e.clientX - S.drag.sx; S.oy = e.clientY - S.drag.sy;
-        card.style.transform = 'translate3d(' + S.ox + 'px,' + S.oy + 'px,0) scale(1.04) rotate(-1.5deg)';
-        return;
-      }
-      var ry = (px - 0.5) * 13, rx = (0.5 - py) * 11;
-      card.style.transform = 'translate3d(' + S.ox + 'px,' + (S.oy - 5) + 'px,0) ' +
-        'perspective(900px) rotateX(' + rx + 'deg) rotateY(' + ry + 'deg) scale(1.03)';
-    });
-
-    card.addEventListener('pointerleave', function () {
-      if (S.drag) return;
-      card.style.transform = restT();
-    });
-
-    card.addEventListener('pointerdown', function (e) {
-      if (!fine || reduce || e.button) return;
-      if (e.target.closest('button,a,input,select')) return;
-      S.drag = { sx: e.clientX - S.ox, sy: e.clientY - S.oy };
-      try { card.setPointerCapture(e.pointerId); } catch (err) {}
-      card.style.transition = 'none';
-      card.style.zIndex = '5';
-    });
-
-    function end() {
-      if (!S.drag) return;
-      S.drag = null;
-      card.style.transition = '';
-      card.style.zIndex = '';
-      card.style.transform = restT();
-    }
-    card.addEventListener('pointerup', end);
-    card.addEventListener('pointercancel', end);
-    window.addEventListener('pointerup', end, true);
-
-    card.addEventListener('dblclick', function () {
-      S.ox = 0; S.oy = 0; S.drag = null;
-      card.style.transform = '';
-    });
-  }
-
-  function bindCards() {
-    var cs = document.querySelectorAll('.cards > .card');
-    for (var i = 0; i < cs.length; i++) bindCard(cs[i]);
-  }
-  bindCards();
-
-  // 卡片由 JS 渲染：观察整个文档里 .cards 的变化（可能是容器被替换）
-  if (window.MutationObserver) {
-    var mo = new MutationObserver(function () {
-      clearTimeout(mo._t);
-      mo._t = setTimeout(bindCards, 120);
-    });
-    mo.observe(document.body, { childList: true, subtree: true });
-  }
-  // 兜底：切页面后再绑一次
-  document.addEventListener('click', function () { setTimeout(bindCards, 300); }, true);
-
-  window.__garden = { bindCards: bindCards };
-})();
+/* Pixel valley shell: transitions only on interaction, no ambient animation loop. */
+function toggleDrawer(open) {
+  if (!TOKEN || document.body.dataset.auth !== 'user') return;
+  document.body.classList.toggle('drawer-open', !!open);
+  $('#menuToggle').setAttribute('aria-expanded', String(!!open));
+  if(open) $('#drawerClose').focus(); else $('#menuToggle').focus();
+}
+$('#menuToggle').addEventListener('click',()=>toggleDrawer(!document.body.classList.contains('drawer-open')));
+$('#drawerClose').addEventListener('click',()=>toggleDrawer(false));
+$('#drawerBackdrop').addEventListener('click',()=>toggleDrawer(false));
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape' && document.body.classList.contains('drawer-open')) toggleDrawer(false);
+ if(e.key==='Tab' && document.body.classList.contains('drawer-open')) {
+  const els=$$('button:not([hidden]),a:not([hidden])',$('#appDrawer')).filter(x=>x.getClientRects().length && !x.disabled);
+  const a=els[0],b=els[els.length-1];
+  if(e.shiftKey && document.activeElement===a){e.preventDefault();b.focus();}
+  if(!e.shiftKey && document.activeElement===b){e.preventDefault();a.focus();}
+ }
+});
+$$('.side nav a').forEach(a=>a.addEventListener('click',e=>e.preventDefault()));
+$('#statCards').addEventListener('wheel',e=>{
+ const el=e.currentTarget;
+ if(Math.abs(e.deltaY)>Math.abs(e.deltaX) && el.scrollWidth>el.clientWidth &&
+   ((e.deltaY>0 && el.scrollLeft<el.scrollWidth-el.clientWidth-1)||(e.deltaY<0 && el.scrollLeft>0))) {
+   el.scrollLeft+=e.deltaY;e.preventDefault();
+ }
+},{passive:false});

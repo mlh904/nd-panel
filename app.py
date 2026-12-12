@@ -585,23 +585,33 @@ class NDCall:
         return self._req(f"/api/user/{uid}", payload, token=token, method="PUT")
 
     def libraries(self, token):
-        """该服务器的媒体库列表。"""
-        try:
-            return self._req("/api/library?_start=0&_end=1000", token=token) or []
-        except Exception:
-            return []
+        rows = self._req('/api/library?_start=0&_end=100000', token=token)
+        if not isinstance(rows, list):
+            raise ValueError('媒体库返回格式不正确')
+        return rows
+
+    def library_user(self, username, token):
+        rows = self.users(token)
+        if not isinstance(rows, list):
+            raise ValueError('用户列表返回格式不正确')
+        return next((u for u in rows if str(u.get('userName') or '').casefold() == username.casefold()), None)
 
     def set_user_libraries(self, uid, lib_ids, token):
-        """设置用户媒体库。字段名必须是 libraryIds（Navidrome 0.64 实测）。"""
-        return self._req(f"/api/user/{uid}/library",
-                         {"libraryIds": [int(x) for x in lib_ids]},
-                         token=token, method="PUT")
+        target = sorted(set(int(x) for x in lib_ids))
+        result = self._req(f'/api/user/{uid}/library', {'libraryIds': target}, token=token, method='PUT')
+        # 只读校验；失败不重放写请求。
+        current = self._req(f'/api/user/{uid}', token=token)
+        got = sorted(set(int(l['id']) for l in current.get('libraries', [])))
+        if target != got:
+            raise ValueError('保存后回读不一致，请重新查看当前选择')
+        return result
 
     def delete_user(self, uid, token):
         return self._req(f"/api/user/{uid}", None, token=token, method="DELETE")
 
 
 CLIENTS = [NDCall(s["name"], s["url"]) for s in SERVERS]
+LIBRARY_BATCH_LOCK = threading.Lock()
 
 _snap_lock = threading.Lock()
 _snap = {"ts": 0, "data": None}
@@ -646,7 +656,8 @@ def collect_users(force=False):
                                          "isAdmin": False, "servers": {}})
             ent["servers"][c.name] = {"id": u.get("id"), "isAdmin": bool(u.get("isAdmin")),
                                       "lastLoginAt": u.get("lastLoginAt"),
-                                      "lastAccessAt": u.get("lastAccessAt")}
+                                      "lastAccessAt": u.get("lastAccessAt"),
+                                      "libraryCount": len(u.get("libraries") or [])}
             if u.get("isAdmin"):
                 ent["isAdmin"] = True
 
@@ -857,7 +868,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/" or path in ("/index.html",):
             return self._static("index.html")
-        if path in ("/app.js", "/style.css"):
+        if path in ("/app.js", "/style.css", "/pixel-valley.png"):
             return self._static(path[1:])
 
         if path == "/api/quota":
@@ -1351,6 +1362,14 @@ class Handler(BaseHTTPRequestHandler):
     def _health_check(self):
         return _health_check()
 
+    def _fill_all_libraries(self, actor, dry=False):
+        if not LIBRARY_BATCH_LOCK.acquire(blocking=False):
+            return {"ok": False, "error": "已有媒体库检查或补全任务运行，请稍后查看"}
+        try:
+            return self._fill_all_libraries_impl(actor, dry=dry)
+        finally:
+            LIBRARY_BATCH_LOCK.release()
+
     # ---- 媒体库 ----
     def _libraries_of(self):
         """三台服务器各自的媒体库清单：[{server, base, libs:[{id,name,path}]}]"""
@@ -1376,15 +1395,15 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 tok = c.admin_token()
                 if not tok:
-                    return {"server": c.name, "ok": False, "ids": []}
-                u = c.find_user(username, tok)
+                    return {"server": c.name, "ok": False, "ids": [], "err": "读取失败，请重试"}
+                u = c.library_user(username, tok)
                 if not u:
                     return {"server": c.name, "ok": True, "ids": [], "missing": True}
                 ids = [int(l.get("id")) for l in (u.get("libraries") or [])
                        if l.get("id") is not None]
                 return {"server": c.name, "ok": True, "ids": ids}
             except Exception:
-                return {"server": c.name, "ok": False, "ids": []}
+                return {"server": c.name, "ok": False, "ids": [], "err": "读取失败，请重试"}
 
         with ThreadPoolExecutor(max_workers=len(CLIENTS) or 1) as ex:
             return list(ex.map(one, CLIENTS))
@@ -1392,6 +1411,9 @@ class Handler(BaseHTTPRequestHandler):
     def _set_user_libraries(self, username, per_server, actor):
         """per_server: {服务器名: [库ID...]}。逐台设置，返回明细。"""
         done, failed = [], []
+        known = {c.name for c in CLIENTS}
+        if not per_server or any(k not in known for k in per_server):
+            return {"ok": False, "error": "线路名称无效或未选择线路"}
         for c in CLIENTS:
             if c.name not in per_server:
                 continue
@@ -1400,11 +1422,14 @@ class Handler(BaseHTTPRequestHandler):
                 tok = c.admin_token()
                 if not tok:
                     failed.append({"server": c.name, "err": "登录失败"}); continue
-                u = c.find_user(username, tok)
+                u = c.library_user(username, tok)
                 if not u:
-                    done.append({"server": c.name, "skip": "用户不存在"}); continue
+                    failed.append({"server": c.name, "err": "用户不存在，未修改"}); continue
                 if not ids:
                     failed.append({"server": c.name, "err": "至少要选一个库"}); continue
+                available = {int(l['id']) for l in c.libraries(tok)}
+                if any(type(x) is not int or x not in available for x in ids):
+                    failed.append({"server": c.name, "err": "媒体库已变更，请重新加载"}); continue
                 c.set_user_libraries(u["id"], ids, tok)
                 done.append({"server": c.name, "count": len(ids)})
             except urllib.error.HTTPError as e:
@@ -1419,7 +1444,7 @@ class Handler(BaseHTTPRequestHandler):
               f"done={len(done)} failed={len(failed)}", self._ip())
         return {"ok": not failed, "done": done, "failed": failed}
 
-    def _fill_all_libraries(self, actor, dry=False):
+    def _fill_all_libraries_impl(self, actor, dry=False):
         """给所有用户补齐缺失的媒体库（只追加，不动已有选择）。"""
         report = []
         total_fixed = total_skip = 0
@@ -1455,7 +1480,7 @@ class Handler(BaseHTTPRequestHandler):
                         errs += 1
                 total_fixed += fixed
                 total_skip += skip
-                report.append({"server": c.name, "ok": True, "libs": len(all_ids),
+                report.append({"server": c.name, "ok": errs == 0, "libs": len(all_ids),
                                "fixed": fixed, "skip": skip, "err": errs})
             except Exception as e:
                 report.append({"server": c.name, "ok": False, "err": type(e).__name__})
@@ -1463,7 +1488,7 @@ class Handler(BaseHTTPRequestHandler):
             invalidate()
             audit(actor, "fill_all_libraries",
                   f"fixed={total_fixed} skip={total_skip}", "", self._ip())
-        return {"ok": True, "fixed": total_fixed, "skip": total_skip,
+        return {"ok": all(s.get('ok') for s in report), "fixed": total_fixed, "skip": total_skip,
                 "servers": report, "dry": dry}
 
     def _update_user(self, username, name, newpass, actor):
@@ -1528,7 +1553,7 @@ class Handler(BaseHTTPRequestHandler):
         if not os.path.abspath(path).startswith(os.path.abspath(base)) or not os.path.exists(path):
             return self._err("not found", 404)
         ctype = {"html": "text/html; charset=utf-8", "js": "application/javascript; charset=utf-8",
-                 "css": "text/css; charset=utf-8"}.get(fname.rsplit(".", 1)[-1], "application/octet-stream")
+                 "css": "text/css; charset=utf-8", "png": "image/png"}.get(fname.rsplit(".", 1)[-1], "application/octet-stream")
         with open(path, "rb") as f:
             self._send(200, f.read(), ctype)
 
